@@ -7,6 +7,8 @@ import type { Listing } from "@/entities/seller";
 import { Feedback } from "@/shared/ui/feedback";
 import { Icon } from "@/shared/ui/icon";
 import { CatalogDialog } from "./product-detail";
+import { ProductOptionsEditor } from "./product-options";
+import { optionsDraft, optionsFormData, validateOptions } from "./product-options-model";
 import { appendProductPhotos, ProductPhotos } from "./product-photos";
 import type { PhotoChanges } from "./product-photos";
 import { ProductProperties, type PropertyDraft } from "./product-properties";
@@ -23,17 +25,25 @@ type Props = {
   onProductDirty: (value: boolean) => void;
 };
 
-const EMPTY_VARIANT: ProductVariant = { id: "first", color: "", size: "", inStock: true };
+type ClothingVariant = ProductVariant & { price: string };
+
+const EMPTY_VARIANT: ClothingVariant = { id: "first", color: "", size: "", inStock: true, price: "" };
 const HEX_COLOR = /^#[0-9a-f]{6}$/i;
 const NON_BLANK = ".*\\S.*";
 const PRICE = "\\s*(?=[0-9.,]*[1-9])[0-9]{1,8}(?:[.,][0-9]{1,2})?\\s*";
 
 export function ProductEditor({ item, currentCategory = "", categories, busy, error, cancel, save, onProductDirty }: Props) {
   const legacy = !!item && item.options === undefined;
-  const [productMode, setProductMode] = useState<"simple" | "clothing">(legacy ? "clothing" : "simple");
-  const [simpleStock, setSimpleStock] = useState(legacy ? undefined : item?.variants[0]?.inStock ?? true);
+  const configured = !!item?.options?.length;
+  const [productMode, setProductMode] = useState<"simple" | "clothing" | "options">(legacy ? "clothing" : configured ? "options" : "simple");
+  const [simpleStock, setSimpleStock] = useState(legacy || configured ? undefined : item?.variants[0]?.inStock ?? true);
   const [variants, setVariants] = useState(() => legacy && item.variants.length
-    ? item.variants : legacy ? [EMPTY_VARIANT] : []);
+    ? item.variants.map(variant => ({ ...variant, price: variant.priceKopecks === undefined ? "" : String(variant.priceKopecks / 100) }))
+    : legacy ? [EMPTY_VARIANT] : []);
+  const [choices, setChoices] = useState(() => configured ? optionsDraft(item, true) : undefined);
+  const [validationRequest, setValidationRequest] = useState(0);
+  const [title, setTitle] = useState(item?.title ?? "");
+  const [basePrice, setBasePrice] = useState(item ? String(item.priceKopecks / 100) : "");
   const [properties, setProperties] = useState<PropertyDraft[]>(() => (item?.attributes ?? [])
     .map((property, key) => ({ ...property, key })));
   const [draft, setDraft] = useState(item?.draft ?? true);
@@ -42,6 +52,7 @@ export function ProductEditor({ item, currentCategory = "", categories, busy, er
   });
   const [dirty, setDirty] = useState(false);
   const [confirmLeave, setConfirmLeave] = useState(false);
+  const [confirmSimple, setConfirmSimple] = useState(false);
   const [missingMain, setMissingMain] = useState(false);
   const [categoryChoice, setCategoryChoice] = useState<string>();
   const heading = useRef<HTMLHeadingElement>(null);
@@ -51,13 +62,16 @@ export function ProductEditor({ item, currentCategory = "", categories, busy, er
   const variantList = useRef<HTMLDivElement>(null);
   const stockInput = useRef<HTMLInputElement>(null);
   const nextVariant = useRef(0);
+  const nextChoice = useRef(0);
   const focusVariant = useRef<number | null>(null);
   const focusStock = useRef(false);
+  const focusOptions = useRef(false);
   const selectedCategory = categoryChoice ?? currentCategory;
   const categoryUnavailable = !!selectedCategory && !categories.includes(selectedCategory);
   const simple = productMode === "simple";
   const inStock = simpleStock ?? true;
-  const canRemoveOptions = !legacy || item.variants.length === 1;
+  const canRemoveOptions = (!legacy && !configured) || item?.variants.length === 1;
+  const optionsValidation = choices && validateOptions(choices, properties);
 
   useEffect(() => { heading.current?.focus(); }, []);
 
@@ -71,6 +85,10 @@ export function ProductEditor({ item, currentCategory = "", categories, busy, er
     if (focusStock.current) {
       focusStock.current = false;
       stockInput.current?.focus();
+    }
+    if (focusOptions.current) {
+      focusOptions.current = false;
+      document.getElementById("product-options-title")?.focus();
     }
     if (focusVariant.current === null) return;
     const field = variantList.current?.children[focusVariant.current]?.querySelector<HTMLInputElement>("input[name=color]");
@@ -90,19 +108,24 @@ export function ProductEditor({ item, currentCategory = "", categories, busy, er
     else cancel();
   }
 
-  function updateVariant(index: number, patch: Partial<ProductVariant>) {
+  function updateVariant(index: number, patch: Partial<ClothingVariant>) {
     setVariants(previous => previous.map((entry, position) => position === index ? { ...entry, ...patch } : entry));
   }
 
   function enableOptions() {
-    if (!variants.length) setVariants([{ ...EMPTY_VARIANT, inStock }]);
-    focusVariant.current = 0;
     setDirty(true);
-    setProductMode("clothing");
+    if (legacy) {
+      focusVariant.current = 0;
+      setProductMode("clothing");
+      return;
+    }
+    if (!choices) setChoices(optionsDraft(null, inStock));
+    focusOptions.current = true;
+    setProductMode("options");
   }
 
   function disableOptions() {
-    setSimpleStock(previous => previous ?? variants[0]?.inStock ?? true);
+    setSimpleStock(previous => previous ?? (legacy ? variants[0]?.inStock : choices?.variants[0]?.inStock) ?? true);
     focusStock.current = true;
     setDirty(true);
     setProductMode("simple");
@@ -113,6 +136,10 @@ export function ProductEditor({ item, currentCategory = "", categories, busy, er
     if (busy) return;
     if (categoryUnavailable) {
       categorySelect.current?.focus();
+      return;
+    }
+    if (productMode === "options" && !optionsValidation?.valid) {
+      setValidationRequest(value => value + 1);
       return;
     }
     if (!photos.main && !item?.image) {
@@ -126,8 +153,9 @@ export function ProductEditor({ item, currentCategory = "", categories, busy, er
     }))));
     if (simple) {
       if (inStock) form.set("stock", "0");
-      if (legacy && canRemoveOptions) form.set("convertVariantId", item.variants[0].id);
+      if ((legacy || configured) && item && canRemoveOptions) form.set("convertVariantId", item.variants[0].id);
     }
+    if (productMode === "options" && choices) optionsFormData(form, choices);
     if (item) {
       form.set("originalCategory", currentCategory);
       form.set("revision", item.revision ?? "");
@@ -152,10 +180,11 @@ export function ProductEditor({ item, currentCategory = "", categories, busy, er
           <h3 id="product-details-title">О товаре</h3>
           <div className={styles.fields}>
             <label>Название
-              <input className="control" name="title" defaultValue={item?.title} maxLength={100} pattern={NON_BLANK} required />
+              <input className="control" name="title" value={title} onChange={event => setTitle(event.target.value)}
+                maxLength={100} pattern={NON_BLANK} required />
             </label>
             <label>Цена, ₽
-              <input className="control" name="price" inputMode="decimal" defaultValue={item ? item.priceKopecks / 100 : ""}
+              <input className="control" name="price" inputMode="decimal" value={basePrice} onChange={event => setBasePrice(event.target.value)}
                 pattern={PRICE} title="Укажите цену в рублях, например 850 или 850,50" required />
             </label>
             <CategoryField selected={selectedCategory} categories={categories} unavailable={categoryUnavailable}
@@ -173,15 +202,23 @@ export function ProductEditor({ item, currentCategory = "", categories, busy, er
         }} missingMain={missingMain} />
       </div>
 
-      <section className={styles.panel} aria-labelledby="product-stock-title">
+      {productMode === "options" && choices && optionsValidation ? <ProductOptionsEditor
+        draft={choices} onChange={value => { setChoices(value); setDirty(true); }} validation={optionsValidation}
+        validationRequest={validationRequest} presets={!configured} title={title} sku={item?.sku ?? ""} basePrice={basePrice}
+        newKey={type => `${type}-${nextChoice.current++}`}
+        removeOptions={canRemoveOptions ? () => configured ? setConfirmSimple(true) : disableOptions() : undefined} />
+      : <section className={styles.panel} aria-labelledby="product-stock-title">
         <h3 id="product-stock-title">Наличие</h3>
         {simple ? <>
           <label className={styles.stock}>
             <input ref={stockInput} type="checkbox" checked={inStock} onChange={event => setSimpleStock(event.target.checked)} /> В наличии
           </label>
-          {legacy && <p className={styles.hint}>После сохранения цвет и размер исчезнут из карточки товара.</p>}
+          {legacy && <p className={styles.hint}>После сохранения цвет и размер исчезнут из карточки товара.
+            {!!variants[0]?.price.trim() && " Будет действовать основная цена товара."}</p>}
+          {configured && <p className={styles.hint}>После сохранения покупатель сможет заказать товар без выбора. Для сохранённых корзин потребуется добавить товар снова.</p>}
+          {!configured && choices && <p className={styles.hint}>Введённые варианты можно вернуть до сохранения товара.</p>}
           <button type="button" className="option" onClick={enableOptions}>
-            <Icon name="plus" size={18} /> {variants.length ? "Вернуть цвет и размер" : "Добавить цвет и размер"}
+            <Icon name="plus" size={18} /> {legacy ? "Вернуть цвет и размер" : "Добавить варианты"}
           </button>
         </> : <>
           <p className={styles.hint}>Добавьте вариант для каждого сочетания цвета и размера, которое есть у товара.</p>
@@ -198,6 +235,11 @@ export function ProductEditor({ item, currentCategory = "", categories, busy, er
                     onChange={event => updateVariant(index, { size: event.target.value })} />
                 </label>
                 <SwatchField swatch={variant.swatch} variant={index + 1} onChange={swatch => updateVariant(index, { swatch })} />
+                <label>Цена варианта, ₽ (необязательно)
+                  <input className="control" name="variantPrice" inputMode="decimal" value={variant.price} pattern={PRICE}
+                    title="Укажите цену в рублях, например 850 или 850,50"
+                    onChange={event => updateVariant(index, { price: event.target.value })} />
+                </label>
               </div>
               <div className={styles.variantActions}>
                 <label className={styles.stock}>
@@ -225,7 +267,7 @@ export function ProductEditor({ item, currentCategory = "", categories, busy, er
           {variants.length >= 100 && <p className={styles.hint}>Добавлено 100 вариантов. Удалите один, чтобы добавить новый.</p>}
           {canRemoveOptions && <button type="button" className="option" onClick={disableOptions}>Оставить товар без вариантов</button>}
         </>}
-      </section>
+      </section>}
 
       <ProductProperties properties={properties} onChange={next => {
         setProperties(next);
@@ -264,6 +306,13 @@ export function ProductEditor({ item, currentCategory = "", categories, busy, er
     <div className={`${styles.formActions} ${styles.leaveActions}`}>
       <button type="button" className="primary-button" onClick={() => setConfirmLeave(false)}>Продолжить редактирование</button>
       <button type="button" className={`secondary-button ${styles.danger}`} onClick={cancel}>Выйти без сохранения</button>
+    </div>
+  </CatalogDialog>}
+  {confirmSimple && <CatalogDialog title="Оставить товар без вариантов?" close={() => setConfirmSimple(false)}>
+    <p>После сохранения параметры выбора и цена сочетания пропадут. Позиция изменится, и покупателю нужно будет заново добавить товар в корзину.</p>
+    <div className={`${styles.formActions} ${styles.leaveActions}`}>
+      <button type="button" className="secondary-button" onClick={() => setConfirmSimple(false)}>Отмена</button>
+      <button type="button" className="primary-button" onClick={() => { setConfirmSimple(false); disableOptions(); }}>Убрать варианты</button>
     </div>
   </CatalogDialog>}
   </>;

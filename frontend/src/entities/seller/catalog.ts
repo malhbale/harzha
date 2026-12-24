@@ -1,8 +1,10 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import type { Appearance, ShopSettings } from "@/shared/model/appearance";
+import { parsePrice } from "../../shared/lib/money.ts";
 import { productData, staleProduct } from "./product-input.ts";
 import type { Product } from "@/shared/model/product";
+import { copySelection } from "./product-options.ts";
 import { normalizeSettings } from "./catalog-settings.ts";
 
 export type Listing = Product & { archived: boolean; draft: boolean; revision?: string };
@@ -160,9 +162,8 @@ export function catalog(db: DatabaseSync) {
     if (!title || title.length > 100 || !validCategory(category) || description.length > 1500) {
       return "Проверьте название, категорию и описание. Категория «Все» зарезервирована.";
     }
-    const price = field("price").replace(",", ".");
-    const priceKopecks = Math.round(Number(price) * 100);
-    if (!/^\d{1,8}(\.\d{1,2})?$/.test(price) || priceKopecks < 1) return "Укажите цену в рублях, например 2500.";
+    const priceKopecks = parsePrice(field("price"));
+    if (!priceKopecks) return "Укажите цену в рублях, например 2500.";
     const draft = form.get("draft");
     if (draft !== null && draft !== "true" && draft !== "false") return "Укажите статус товара.";
     const removeGallery = new Set(form.getAll("removeGallery"));
@@ -329,7 +330,7 @@ export function catalog(db: DatabaseSync) {
         const title = source.title.slice(0, 100 - suffix.length).replace(/[\uD800-\uDBFF]$/, "").trimEnd() + suffix;
         const copy: Product = {
           ...source, id: copyId, sku: copyId.slice(0, 8), title,
-          image: photoUrl(photoId), variants: source.variants.map(variant => ({ ...variant, id: randomUUID() })),
+          image: photoUrl(photoId), ...copySelection(source),
         };
         db.prepare(`INSERT INTO listings(id,owner,item,draft,photoId,photo)
           SELECT ?,owner,?,1,?,photo FROM listings WHERE owner=? AND id=?`)

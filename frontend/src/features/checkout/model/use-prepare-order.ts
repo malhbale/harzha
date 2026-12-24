@@ -7,6 +7,7 @@ type Draft = ReturnType<typeof prepareDraft>;
 
 interface Review {
   shop: string;
+  source: Product[];
   products: Product[];
   unavailable: string[];
   needsConfirmation: boolean;
@@ -41,7 +42,7 @@ export function usePrepareOrder(items: CartItem[], products: Product[], slug: st
   const [savedReview, setReview] = useState<Review | null>(null);
   const [savedCheck, setCheck] = useState<Check | null>(null);
   const active = useRef<{ key: string; controller: AbortController } | null>(null);
-  const review = !demo && savedReview?.shop === slug ? savedReview : null;
+  const review = !demo && savedReview?.shop === slug && savedReview.source === products ? savedReview : null;
   const catalog = review?.products.length ? mergeProducts(products, review.products) : products;
   const draft = prepareDraft(items, catalog);
   const key = JSON.stringify([slug, demo, items, details(draft), draft.unavailable]);
@@ -89,6 +90,7 @@ export function usePrepareOrder(items: CartItem[], products: Product[], slug: st
         if (response.status === 409 && Array.isArray(result.unavailable)) {
           setReview({
             shop: slug,
+            source: products,
             products: review?.products ?? [],
             unavailable: result.unavailable,
             needsConfirmation: review?.needsConfirmation ?? false,
@@ -102,6 +104,7 @@ export function usePrepareOrder(items: CartItem[], products: Product[], slug: st
       const needsConfirmation = details(result.draft) !== details(draft);
       setReview({
         shop: slug,
+        source: products,
         products: mergeProducts(review?.products ?? [], result.draft.lines.map((line) => line.product)),
         unavailable: [],
         needsConfirmation,

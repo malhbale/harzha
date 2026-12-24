@@ -28,7 +28,7 @@ export function ProductProperties({ properties, onChange }: {
   }
 
   return <section className={styles.panel} aria-labelledby="product-properties-title">
-    <h3 id="product-properties-title">Характеристики</h3>
+    <h3 id="product-properties-title">Характеристики для карточки</h3>
     <p className={styles.hint}>Необязательно. Покупатель увидит их в карточке товара. Для книги можно указать автора.</p>
     {properties.length > 0 && <div className={styles.variants} ref={rows}>
       {properties.map(({ key, name, value, unit }, index) => <fieldset className={styles.variant} key={key}>

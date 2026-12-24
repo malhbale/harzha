@@ -3,7 +3,7 @@ import { useEffect, useState, type ReactNode } from "react";
 
 import type { Product } from "@/entities/product";
 import type { Appearance } from "@/shared/model/appearance";
-import { formatCompactRubles } from "@/shared/lib/money";
+import { productPriceLabel } from "@/shared/model/product";
 import { ShopIcon } from "./shop-icon";
 import styles from "./lookbook-cover.module.css";
 
@@ -69,7 +69,7 @@ export function LookbookCover({ name, products, appearance, actions, showCover, 
           {story.title && <h2>{story.title}{story.accent && <> <em>{story.accent}</em></>}</h2>}
           {featured ? (
             <button className={`primary-button ${styles.product}`} onClick={() => onOpen(featured)}>
-              <b>{featured.title}</b> <span>{formatCompactRubles(featured.priceKopecks)}</span>
+              <b>{featured.title}</b> <span>{productPriceLabel(featured)}</span>
               <ShopIcon name="expand" />
             </button>
           ) : products.length > 0 && <button className={`primary-button ${styles.product}`} onClick={onProducts}>К товарам <ShopIcon name="expand" /></button>}

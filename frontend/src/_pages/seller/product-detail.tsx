@@ -4,7 +4,7 @@ import { useId, useLayoutEffect, useRef, type ReactNode } from "react";
 import { ProductPhoto } from "@/entities/product";
 import type { Listing } from "@/entities/seller";
 import { formatCompactRubles } from "@/shared/lib/money";
-import { propertyValue, variantLabel } from "@/shared/model/product";
+import { productPriceLabel, propertyValue, variantLabel, variantPrice } from "@/shared/model/product";
 import { Feedback } from "@/shared/ui/feedback";
 import { Icon } from "@/shared/ui/icon";
 import inventoryStyles from "./inventory.module.css";
@@ -85,7 +85,7 @@ export function ProductDetailBody({ item, published, busy, error, edit, zoom, to
       <p className={styles.sku}>Артикул {item.sku}</p>
       <h3 className={styles.productTitle}>{item.title}</h3>
       <div className={styles.between}>
-        <strong className={styles.detailPrice}>{formatCompactRubles(item.priceKopecks)}</strong>
+        <strong className={styles.detailPrice}>{productPriceLabel(item)}</strong>
         <span className={styles.pill} data-stock={inStock}>
           <span className={styles.dot} /> {inStock ? "В наличии" : "Нет в наличии"}
         </span>
@@ -93,7 +93,8 @@ export function ProductDetailBody({ item, published, busy, error, edit, zoom, to
     </div>
     <dl className={styles.properties}>
       <div><dt><Icon name="category" size={16} /> Категория</dt><dd>{item.category}</dd></div>
-      {showVariants && <div><dt><Icon name="layers" size={16} /> Вариантов</dt><dd>{item.variants.length}</dd></div>}
+      {showVariants && <div><dt><Icon name="layers" size={16} /> Варианты в наличии</dt>
+        <dd>{item.variants.filter(variant => variant.inStock).length} из {item.variants.length}</dd></div>}
       <div><dt><Icon name="shop" size={16} /> Статус</dt><dd>{listingStatus(item, published)}</dd></div>
     </dl>
     {item.description && <p className={inventoryStyles.description}>{item.description}</p>}
@@ -111,7 +112,9 @@ export function ProductDetailBody({ item, published, busy, error, edit, zoom, to
       <ul className={styles.chips} aria-labelledby={variantsTitle} tabIndex={item.variants.length > 4 ? 0 : undefined}>
         {item.variants.map(variant =>
           <li key={variant.id}>{variant.swatch && <span style={{ backgroundColor: variant.swatch }} />}
-            <p>{variantLabel(item, variant, " · ")}{!variant.inStock && <small>Нет в наличии</small>}</p>
+            <p>{variantLabel(item, variant, " · ")}
+              <small>{formatCompactRubles(variantPrice(item, variant))} · {variant.inStock ? "В наличии" : "Нет в наличии"}</small>
+            </p>
           </li>
       )}</ul>
     </div>}

@@ -1,0 +1,21 @@
+.trigger { white-space:nowrap; padding-inline:12px; }
+.trigger svg, .group summary svg, .values svg, .applied svg { flex:none; }
+.choices { display:grid; gap:10px; }
+.group { border:1px solid var(--border); border-radius:var(--radius-lg); background:var(--surface); }
+.group summary {
+  display:flex; align-items:center; justify-content:space-between; gap:10px; min-height:48px;
+  padding:10px 12px; border-radius:inherit; cursor:pointer; font-weight:650; overflow-wrap:anywhere;
+}
+.group summary::-webkit-details-marker { display:none; }
+.group[open] summary svg { transform:rotate(180deg); }
+.group small { display:block; font-size:.875rem; color:var(--accent-text); }
+.values, .applied { display:flex; flex-wrap:wrap; gap:8px; }
+.values { padding:2px 12px 12px; }
+.values button, .applied button { max-width:100%; min-width:0; }
+.applied { margin:-4px 0 16px; }
+.trigger[data-active=true], .applied button {
+  text-align:left; color:var(--accent-text); background:var(--accent-soft); border-color:currentColor;
+}
+.apply { position:sticky; bottom:0; padding-block:8px; background:var(--canvas); box-shadow:0 -8px 12px var(--canvas); }
+.apply button { width:100%; }
+.group summary, .values button { scroll-margin-block:90px; }

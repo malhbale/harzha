@@ -1,11 +1,11 @@
 import { randomUUID } from "node:crypto";
+import { parsePrice } from "../../shared/lib/money.ts";
+import { normalizeText as normalize, propertyKey as key } from "../../shared/model/product.ts";
+import { configuredSelection } from "./product-options.ts";
 import type { Product, ProductAttribute, ProductVariant } from "@/shared/model/product";
 
 type ProductData = Pick<Product, "options" | "attributes" | "variants">;
 export const staleProduct = "Товар изменился. Обновите страницу и заново откройте редактор.";
-
-const normalize = (value: string) => value.trim().replace(/\s+/gu, " ");
-const key = (value: string) => normalize(value).toLocaleLowerCase("ru");
 
 function readAttributes(raw: FormDataEntryValue | null, names: string[]): ProductAttribute[] | string {
   const error = "Укажите название и значение каждой характеристики. Лишнюю строку можно удалить.";
@@ -16,7 +16,7 @@ function readAttributes(raw: FormDataEntryValue | null, names: string[]): Produc
   const attributes: ProductAttribute[] = [];
   const used = new Set(names.map(key));
   for (const field of input) {
-    if (!field || typeof field.name !== "string" || typeof field.value !== "string" ||
+    if (!field || Object.keys(field).some(k => !["name", "unit", "value"].includes(k)) || typeof field.name !== "string" || typeof field.value !== "string" ||
         (field.unit !== undefined && typeof field.unit !== "string")) return error;
     const name = normalize(field.name), value = normalize(field.value), unit = normalize(field.unit ?? "");
     if (!name || name.length > 40 || !value || value.length > 120 || unit.length > 12) return error;
@@ -31,28 +31,45 @@ function readAttributes(raw: FormDataEntryValue | null, names: string[]): Produc
 // the words in a legacy colour/size pair, even if they look like old defaults.
 export function productData(form: FormData, old?: Product): ProductData | string {
   const mode = form.get("productMode");
-  if (form.getAll("productMode").length > 1 || (mode !== null && mode !== "simple" && mode !== "clothing")) {
+  if (form.getAll("productMode").length > 1 || form.getAll("attributes").length > 1 ||
+      (mode !== null && mode !== "simple" && mode !== "clothing" && mode !== "options")) {
     return "Проверьте параметры товара.";
   }
   if (mode === null && (old?.options || old?.attributes || form.has("attributes"))) return staleProduct;
+  if (mode === "options") {
+    if (["color", "size", "stock", "swatch", "variantPrice", "convertVariantId"].some(k => form.has(k))) {
+      return "Укажите сочетания в списке вариантов.";
+    }
+    const data = configuredSelection(form, old);
+    if (typeof data === "string") return data;
+    const attributes = readAttributes(form.get("attributes"), data.options.map(option => option.name));
+    if (typeof attributes === "string") return attributes;
+    return { ...data, ...(attributes.length > 0 && { attributes }) };
+  }
+  if (form.has("options") || form.has("variants") || (old?.options?.length && mode !== "simple")) return staleProduct;
   const attributes = mode === null ? [] : readAttributes(form.get("attributes"), mode === "simple" ? [] : ["Цвет", "Размер"]);
   if (typeof attributes === "string") return attributes;
   const properties = attributes.length ? { attributes } : {};
   const stock = new Set(form.getAll("stock"));
   if (mode === "simple") {
-    if (form.has("color") || form.has("size") || form.has("swatch") || [...stock].some(i => i !== "0")) {
+    if (form.has("color") || form.has("size") || form.has("swatch") || form.has("variantPrice") || [...stock].some(i => i !== "0")) {
       return "Для товара без выбора укажите только наличие.";
     }
     const position = old?.variants[0];
-    if (old && (old.variants.length !== 1 || (old.options === undefined && form.get("convertVariantId") !== position?.id))) {
+    if (old && (old.variants.length !== 1 || (old.options?.length !== 0 && form.get("convertVariantId") !== position?.id))) {
       return staleProduct;
     }
-    return { ...properties, options: [], variants: [{ id: position?.id ?? randomUUID(), inStock: stock.has("0") }] };
+    // Removing real option axes changes what a cart line refers to. The explicit
+    // old colour/size placeholder conversion is the sole compatibility exception.
+    const id = old?.options?.length ? randomUUID() : position?.id ?? randomUUID();
+    return { ...properties, options: [], variants: [{ id, inStock: stock.has("0") }] };
   }
 
   const colors = form.getAll("color"), sizes = form.getAll("size"), swatches = form.getAll("swatch");
   if (!colors.length || colors.length > 100 || sizes.length !== colors.length) return "Нужно от 1 до 100 вариантов.";
   if (swatches.length && swatches.length !== colors.length) return "Укажите образец для каждого цвета или оставьте поле пустым.";
+  const prices = form.getAll("variantPrice");
+  if (prices.length && prices.length !== colors.length) return "Проверьте цены всех вариантов.";
   const seen = new Set<string>();
   const variants: ProductVariant[] = [];
   for (const [i, colorValue] of colors.entries()) {
@@ -70,7 +87,14 @@ export function productData(form: FormData, old?: Product): ProductData | string
     seen.add(combination);
     const match = old?.variants.find(v => v.color?.toLowerCase() === color.toLowerCase() && v.size?.toLowerCase() === size.toLowerCase());
     const swatch = swatchValue ?? match?.swatch;
-    variants.push({ color, size, inStock: stock.has(String(i)), id: match?.id ?? randomUUID(), ...(swatch ? { swatch } : {}) });
+    const price = prices[i];
+    if (price !== undefined && typeof price !== "string") return "Проверьте цену варианта.";
+    const priceKopecks = price === undefined ? match?.priceKopecks : parsePrice(price);
+    if (price?.trim() && !priceKopecks) return `Вариант ${i + 1}. Проверьте цену или оставьте поле пустым.`;
+    variants.push({
+      color, size, inStock: stock.has(String(i)), id: match?.id ?? randomUUID(),
+      ...(swatch && { swatch }), ...(priceKopecks && { priceKopecks }),
+    });
   }
   return { ...properties, variants };
 }

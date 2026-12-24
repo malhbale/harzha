@@ -22,6 +22,38 @@
 .choices button { max-width:100%; min-width:48px; }
 .choices button:disabled { text-decoration:line-through; color:var(--muted); opacity:1; background:var(--inset); }
 .choices button svg, .purchase svg { flex:none; }
+.configured { display:grid; grid-template-columns:minmax(0,1fr); gap:8px; }
+.current {
+  padding:12px; border:1px solid var(--border); border-radius:var(--radius-lg);
+  background:var(--surface);
+}
+.fields { display:grid; gap:4px; min-width:0; width:100%; text-align:left; overflow-wrap:anywhere; }
+.fields > span { display:grid; grid-template-columns:minmax(0,2fr) minmax(0,3fr); gap:8px; }
+.fieldName { color:var(--muted); font-weight:500; }
+.fieldValue { display:flex; align-items:baseline; gap:6px; min-width:0; font-weight:650; }
+.fieldValue .swatch { align-self:center; }
+.combinations {
+  border:1px solid var(--border); border-radius:var(--radius-lg);
+  box-shadow:var(--lift-sm); background:var(--surface);
+}
+.combinations summary {
+  display:flex; align-items:center; justify-content:space-between; gap:10px; min-height:48px;
+  padding:10px 12px; border-radius:inherit; font-weight:700; cursor:pointer;
+}
+.combinations summary::-webkit-details-marker { display:none; }
+.combinations summary svg, .combinationPrice svg { flex:none; }
+.combinations[open] summary svg { transform:rotate(180deg); }
+.combinations label { width:auto; margin:4px 10px 10px; }
+.combinationList { display:grid; grid-template-columns:minmax(0,1fr); gap:8px; padding:2px 10px 10px; }
+.combination { display:grid; justify-items:start; justify-content:stretch; padding:10px; }
+.combination:disabled { color:var(--muted); background:var(--inset); opacity:1; }
+.combinationPrice {
+  display:flex; flex-wrap:wrap; align-items:center; gap:8px; width:100%; text-align:left;
+  padding-top:6px; border-top:1px solid var(--line); font-variant-numeric:tabular-nums;
+}
+.combinationPrice span { color:var(--muted); font-weight:500; }
+.combinationPrice svg { margin-inline-start:auto; }
+.combinations :is(summary, button, input) { scroll-margin-block:90px; }
 .purchase { padding-top:4px; background:var(--canvas); }
 .purchase button { width:100%; }
 @media (min-height: 540px) {

@@ -1,31 +1,43 @@
-import { useCallback, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import type { Shop } from "@/entities/shop";
 import type { Product } from "@/entities/product";
-import { filterProducts } from "./filter";
+import { catalogFacets, catalogMatches, retainCatalogFilters, type CatalogSelection } from "./filter";
 import { useCart, MAX_LINES, MAX_QUANTITY } from "@/entities/cart";
+import { normalizeText } from "@/shared/model/product";
 
 export function useStorefront(shop: Shop, products: Product[], preview = false) {
   const cart = useCart(shop.slug, !preview);
-  const [selectedCategory, setCategory] = useState("Все");
+  const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
   const [query, setQuery] = useState("");
-  const [selectedSize, setSize] = useState("");
-  const [selected, setSelected] = useState<Product | null>(null);
+  const [selectedFilters, setFilters] = useState<CatalogSelection>({});
+  const [selection, setSelection] = useState<{ productId: string; preferredId?: string } | null>(null);
   const [panel, setPanel] = useState<"cart" | "product" | null>(null);
   const [notice, setNotice] = useState("");
   const categories = [...new Set(products.map((product) => product.category))];
-  const category = categories.includes(selectedCategory) ? selectedCategory : "Все";
-  const sizes = [...new Set(products.flatMap(product => product.variants.flatMap(v => v.inStock && v.size ? [v.size] : [])))];
-  const size = sizes.includes(selectedSize) ? selectedSize : "";
-  const filtered = filterProducts(products, category, query, size);
+  const category = selectedCategory !== null && categories.includes(selectedCategory) ? selectedCategory : null;
+  const facets = useMemo(() => catalogFacets(products, category), [products, category]);
+  const filters = useMemo(() => retainCatalogFilters(selectedFilters, facets), [selectedFilters, facets]);
+  const hasCriteria = !!normalizeText(query) || Object.keys(filters).length > 0;
+  const filtered = useMemo(() => catalogMatches(products, category, query, filters), [products, category, query, filters]);
+  const selected = products.find(product => product.id === selection?.productId);
+  function setCategory(next: string | null) {
+    setSelectedCategory(next);
+    setFilters(retainCatalogFilters(filters, catalogFacets(products, next)));
+  }
   function resetFilters() {
     setQuery("");
-    setSize("");
-    setCategory("Все");
+    setFilters({});
+    setSelectedCategory(null);
   }
   const count = cart.items.reduce((total, item) => total + item.quantity, 0);
   const openCart = () => { setPanel("cart"); setNotice(""); };
-  const openProduct = (product: Product) => { setSelected(product); setPanel("product"); setNotice(""); };
+  const openProduct = (product: Product, preferredId?: string) => {
+    setSelection({ productId: product.id, preferredId });
+    setPanel("product");
+    setNotice("");
+  };
   const add = (variantId: string) => {
+    if (!selected?.variants.some(variant => variant.id === variantId && variant.inStock)) return;
     const existing = cart.items.find((item) => item.variantId === variantId);
     if ((!existing && cart.items.length >= MAX_LINES) || (existing && existing.quantity >= MAX_QUANTITY)) {
       setNotice("Достигнут лимит корзины.");
@@ -47,7 +59,7 @@ export function useStorefront(shop: Shop, products: Product[], preview = false) 
   };
   return {
     cart, count, changeQuantity, replaceVariant, categories, category, setCategory,
-    sizes, size, setSize, query, setQuery, resetFilters,
-    filtered, selected, panel, notice, openProduct, openCart, closePanel, add,
+    facets, filters, setFilters, query, setQuery, hasCriteria, resetFilters,
+    filtered, selected, preferredId: selection?.preferredId, panel, notice, openProduct, openCart, closePanel, add,
   };
 }

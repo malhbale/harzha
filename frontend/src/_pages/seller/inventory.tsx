@@ -3,8 +3,7 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import type { Listing } from "@/entities/seller";
 import { ProductPhoto } from "@/entities/product";
-import { formatCompactRubles } from "@/shared/lib/money";
-import { propertyValue, variantLabel } from "@/shared/model/product";
+import { productPriceLabel, propertyValue, variantLabel, variantPrice } from "@/shared/model/product";
 import { Feedback } from "@/shared/ui/feedback";
 import { Icon } from "@/shared/ui/icon";
 import type { Send } from "./dashboard";
@@ -60,6 +59,19 @@ function stockActionLabel(item: Listing) {
   return inStock ? "Отметить все варианты как отсутствующие" : "Вернуть все варианты в наличие";
 }
 
+function priceForSort(item: Listing) {
+  const available = item.variants.filter(variant => variant.inStock);
+  const candidates = available.length ? available : item.variants;
+  return candidates.length ? Math.min(...candidates.map(variant => variantPrice(item, variant))) : item.priceKopecks;
+}
+
+function availabilityLabel(item: Listing) {
+  const count = item.variants.filter(variant => variant.inStock).length;
+  if (!count) return "Нет в наличии";
+  if (item.variants.length > 1) return `${count} из ${item.variants.length} в наличии`;
+  return "В наличии";
+}
+
 export function Inventory({
   items, categories, busy, send, clearError, published = false, error, hero, query, setQuery, mode, setMode, resetKey,
   selection, onEditing, onProductDirty,
@@ -85,7 +97,7 @@ export function Inventory({
   const words = search ? search.split(/\s+/) : [];
   const rows = items.filter(item => matches(item, mode) && (!category || category === item.category) &&
     searchListing(item, words));
-  if (sort) rows.sort((a, b) => sort === "asc" ? a.priceKopecks - b.priceKopecks : b.priceKopecks - a.priceKopecks);
+  if (sort) rows.sort((a, b) => (priceForSort(a) - priceForSort(b)) * (sort === "asc" ? 1 : -1));
 
   const lastPage = Math.max(0, Math.ceil(rows.length / pageSize) - 1);
   const currentPage = Math.min(page, lastPage);
@@ -306,10 +318,10 @@ export function Inventory({
               <ProductPhoto product={item} className={styles.photo} as="span" decorative />
               <span className={styles.cardName}>{item.title}</span>
               <span className={styles.cardBottom}>
-                <strong>{formatCompactRubles(item.priceKopecks)}</strong><small>{item.category}</small>
+                <strong>{productPriceLabel(item)}</strong><small>{item.category}</small>
               </span>
               {!item.archived && <span className={inventoryStyles.cardAvailability}>
-                {item.variants.some(variant => variant.inStock) ? "В наличии" : "Нет в наличии"}
+                {availabilityLabel(item)}
               </span>}
             </button>
           </li>)}

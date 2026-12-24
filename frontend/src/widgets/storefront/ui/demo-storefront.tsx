@@ -8,9 +8,9 @@ import { ProductCard, type Product } from "@/entities/product";
 import { CartPanel } from "@/features/checkout";
 import { VariantPicker } from "@/features/select-variant";
 import { Sheet } from "@/shared/ui/sheet";
-import { matchingVariant } from "../model/filter";
 import { useFavorites } from "../model/use-favorites";
 import { useStorefront } from "../model/use-storefront";
+import { AppliedCatalogFilters, CatalogFilters } from "./catalog-filters";
 import { LookbookCover } from "./lookbook-cover";
 import { ShopIcon } from "./shop-icon";
 import s from "./demo-storefront.module.css";
@@ -28,8 +28,8 @@ export function DemoStorefront({ shop, products, initialTheme, appearance, previ
   const isolated = preview || unpublished;
   const {
     cart, count, changeQuantity, replaceVariant, categories, category, setCategory,
-    sizes, size, setSize, query, setQuery, resetFilters,
-    filtered, selected, panel, notice, openProduct, openCart, closePanel, add,
+    facets, filters, setFilters, query, setQuery, hasCriteria, resetFilters,
+    filtered, selected, preferredId, panel, notice, openProduct, openCart, closePanel, add,
   } = useStorefront(shop, products, isolated);
   const favorites = useFavorites(shop.slug, !isolated);
   const [alternate, setAlternate] = useState(false);
@@ -44,7 +44,9 @@ export function DemoStorefront({ shop, products, initialTheme, appearance, previ
   const catalog = useRef<HTMLElement>(null);
   useEffect(() => { setAlternate(false); }, [appearance?.background]);
 
-  const visible = savedOnly ? products.filter(item => favorites.ids.includes(item.id)) : filtered;
+  const visible = savedOnly
+    ? products.filter(item => favorites.ids.includes(item.id)).map(product => ({ product, matched: undefined }))
+    : filtered.map(({ product, variant }) => ({ product, matched: hasCriteria && variant.inStock ? variant : undefined }));
   const title = delivery ? "Доставка и оплата" : panel === "cart" ? "Корзина" : "Товар";
 
   function toggleTheme() {
@@ -94,29 +96,29 @@ export function DemoStorefront({ shop, products, initialTheme, appearance, previ
       <section className={s.catalog} ref={catalog} tabIndex={-1} aria-label={savedOnly ? "Избранное" : "Товары"}>
         {savedOnly ? <h1 className={s.title}>Избранное</h1> : <>
           {shop.description && <p className={s.description}>{shop.description}</p>}
-          {products.length > 0 && <div className={s.filters} role="search" aria-label="Фильтры каталога">
-            <label className="control">
-              <ShopIcon name="search" />
-              <input ref={search} type="search" aria-label="Поиск по каталогу" placeholder="Найти товар"
-                maxLength={100} value={query} onChange={event => setQuery(event.target.value)} />
-            </label>
-            {!!sizes.length && <select className="control" aria-label="Размер" value={size} onChange={event => setSize(event.target.value)}>
-              <option value="">Все размеры</option>
-              {sizes.map(name => <option key={name} value={name}>{name}</option>)}
-            </select>}
+          {products.length > 0 && <div className={s.filters}>
+            <div role="search">
+              <label className="control">
+                <ShopIcon name="search" />
+                <input ref={search} type="search" aria-label="Поиск по каталогу" placeholder="Найти товар"
+                  maxLength={100} value={query} onChange={event => setQuery(event.target.value)} />
+              </label>
+            </div>
+            {!!facets.length && <CatalogFilters facets={facets} selection={filters} onChange={setFilters} />}
           </div>}
+          <AppliedCatalogFilters facets={facets} selection={filters} onChange={setFilters} onEmpty={() => search.current?.focus()} />
           {categories.length > 1 && <div className={s.categories} role="group" aria-label="Категории товаров">
-            {["Все", ...categories].map(name => <button key={name} className="option" aria-pressed={name === category}
-              onClick={() => setCategory(name)}>{name === category && <ShopIcon name="check" size={16} />}{name}</button>)}
+            {[null, ...categories].map(name => <button key={name === null ? "all" : `category:${name}`} className="option" aria-pressed={name === category}
+              onClick={() => setCategory(name)}>{name === category && <ShopIcon name="check" size={16} />}{name ?? "Все категории"}</button>)}
           </div>}
-          {(query || size || category !== "Все") && <div className={s.result}>
+          {(hasCriteria || category !== null) && <div className={s.result}>
             <span role="status">Найдено товаров: {filtered.length}</span>
             <button onClick={() => { resetFilters(); search.current?.focus(); }}>Сбросить фильтры</button>
           </div>}
         </>}
         <div className={s.grid} data-single={products.length === 1}>
-          {visible.map(product => <ProductCard key={product.id} product={product}
-            saved={favorites.ids.includes(product.id)} onSave={() => favorites.toggle(product.id)} onOpen={() => openProduct(product)} />)}
+          {visible.map(({ product, matched }) => <ProductCard key={product.id} product={product} matched={matched}
+            saved={favorites.ids.includes(product.id)} onSave={() => favorites.toggle(product.id)} onOpen={() => openProduct(product, matched?.id)} />)}
         </div>
         {!visible.length && <div className={s.empty} role="status">
           <p>{savedOnly ? "Здесь появятся товары, которые вы отметите сердцем." : products.length ? "По вашему запросу ничего не найдено. Измените запрос или сбросьте фильтры." : "В магазине пока нет товаров."}</p>
@@ -141,8 +143,7 @@ export function DemoStorefront({ shop, products, initialTheme, appearance, previ
         {notice && <p role="status" className={s.notice} data-added={panel === "cart"}>
           {panel === "cart" && <ShopIcon name="check" size={18} />}{notice}
         </p>}
-        {panel === "product" && selected && <VariantPicker
-          preferredId={savedOnly ? undefined : matchingVariant(selected, query, size)?.id}
+        {panel === "product" && selected && <VariantPicker key={selected.id} preferredId={preferredId}
           product={selected} onAdd={add} />}
         {panel === "cart" && <CartPanel demo={!appearance || isolated} items={cart.items} products={products}
           onVariant={replaceVariant}
