@@ -15,7 +15,7 @@ ROLES = {
     "tech_lead": ["architecture"], "frontend": ["frontend", "design"],
     "backend": ["backend", "database"], "database": ["database"], "qa": ["testing"],
     "ui_ux": ["design"], "devops": ["devops"], "reviewer": ["review"],
-    "acceptance": ["acceptance"],
+    "usability": ["design", "testing"], "acceptance": ["acceptance"],
 }
 SKILLS = {"harzha-" + s
           for s in ["delivery", "memory", *(x for items in ROLES.values() for x in items)]}
