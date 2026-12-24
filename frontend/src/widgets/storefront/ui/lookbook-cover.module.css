@@ -5,7 +5,7 @@
 .nav button:hover { color:var(--accent-text); text-decoration:underline; }
 .wordmark { display:flex; align-items:center; gap:10px; justify-self:center; font:500 2.75rem/1.1 var(--serif); letter-spacing:.06em; min-width:0; }
 .wordmark img { width:48px; height:48px; flex:none; border-radius:50%; object-fit:cover; }
-.wordmark span { overflow-wrap:anywhere; }
+.wordmark h1 { overflow-wrap:anywhere; }
 .campaign {
   display:flex; flex-direction:column; align-items:start; justify-content:center; gap:20px;
   position:relative; isolation:isolate; overflow:hidden; min-height:clamp(260px,28cqw,350px);
@@ -18,9 +18,9 @@
 .copy p { display:flex; flex-wrap:wrap; gap:12px; align-items:center; text-transform:uppercase; letter-spacing:.16em; font-size:.8125rem; font-weight:600; }
 .copy p span { white-space:nowrap; }
 .copy p span + span { padding-left:12px; border-left:1px solid currentColor; }
-.copy h1:last-child { margin-bottom:0; }
-.copy h1 { font:500 clamp(54px,7cqw,98px)/.98 var(--serif); letter-spacing:-.04em; margin:14px 0 28px; }
-.campaign[data-custom=true] h1 { font-size:clamp(36px,5.6cqw,76px); }
+.copy h2:last-child { margin-bottom:0; }
+.copy h2 { font:500 clamp(54px,7cqw,98px)/.98 var(--serif); letter-spacing:-.04em; margin:14px 0 28px; }
+.campaign[data-custom=true] h2 { font-size:clamp(36px,5.6cqw,76px); }
 .campaign[data-item=true] .photo { object-position:center 38%; }
 .copy .product { box-shadow:none; max-width:100%; flex-wrap:wrap; }
 .product b { min-width:0; }
@@ -45,7 +45,7 @@
   .photo[data-product=shirt] { object-position:84% top; }
   .copy { width:100%; }
   .copy p { font-size:.75rem; }
-  .copy h1 { font-size:clamp(38px,11cqw,64px); margin-block:8px 16px; }
+  .copy h2 { font-size:clamp(38px,11cqw,64px); margin-block:8px 16px; }
   .campaign[data-custom=true]::after { background:linear-gradient(0deg,#140d09e0,#140d09a8 82%,#140d0955); }
   .copy .product { font-size:.875rem; padding:10px 14px; }
   .turn { top:14px; right:14px; bottom:auto; gap:10px; }
@@ -62,3 +62,5 @@
   .copy p span + span { padding-left:8px; }
   .turn { top:10px; right:10px; }
 }
+
+.headline { font-size:clamp(1.25rem,4cqw,2rem); font-weight:700; letter-spacing:-.03em; padding-block:8px; }

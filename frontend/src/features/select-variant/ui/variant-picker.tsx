@@ -4,6 +4,7 @@ import { useState } from "react";
 import { ProductPhoto, type Product } from "@/entities/product";
 import { Icon } from "@/shared/ui/icon";
 import { formatCompactRubles } from "@/shared/lib/money";
+import { propertyValue, variantLabel } from "@/shared/model/product";
 import s from "./variant-picker.module.css";
 
 interface Props {
@@ -44,7 +45,18 @@ export function VariantPicker({ product, onAdd, preferredId }: Props) {
         {product.description && <p>{product.description}</p>}
       </div>
     </div>
-    <fieldset>
+    {!!product.attributes?.length && <dl className={s.attributes}>
+      {product.attributes.map(field => <div key={field.name}>
+        <dt>{field.name}</dt><dd>{propertyValue(field)}</dd>
+      </div>)}
+    </dl>}
+    {product.variants.length <= 1 ? <>
+      {start && variantLabel(product, start) && <p>
+        {start.swatch && <span className={s.swatch} style={{ backgroundColor: start.swatch }} />}{" "}
+        {variantLabel(product, start, " · ")}
+      </p>}
+      {!selected && <p role="status">Нет в наличии</p>}
+    </> : <><fieldset>
       <legend>Цвет</legend>
       <div className={s.choices}>
         {colors.map(name => {
@@ -69,7 +81,7 @@ export function VariantPicker({ product, onAdd, preferredId }: Props) {
       {!selected && <p role="status">{!available.length ? "Нет в наличии" : variants.some(v => v.inStock)
         ? `Размер ${size} недоступен для этого цвета. Выберите другой размер.`
         : "Этот цвет закончился. Выберите другой цвет."}</p>}
-    </fieldset>
+    </fieldset></>}
     <div className={s.purchase}>
       <button className="primary-button" disabled={!selected} onClick={() => selected && onAdd(selected.id)}>
         <Icon name="bag" size={20} /> В корзину

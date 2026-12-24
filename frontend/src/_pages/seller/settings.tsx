@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import type { ShopSettings } from "@/shared/model/appearance";
 import { Feedback } from "@/shared/ui/feedback";
 import { Icon } from "@/shared/ui/icon";
@@ -11,14 +11,16 @@ type Props = {
   saving: boolean;
   error?: string;
   send: Send;
+  setDirty: (changed: boolean) => void;
   clearError: () => void;
 };
 
-export function Settings({ saved, busy, saving, error, send, clearError }: Props) {
+export function Settings({ saved, busy, saving, error, send, clearError, setDirty }: Props) {
   const [draft, setDraft] = useState<Partial<ShopSettings>>({});
   const [success, setSuccess] = useState(false);
   const values = { ...saved, ...draft };
   const changed = (Object.keys(draft) as (keyof ShopSettings)[]).some(key => draft[key] !== saved[key]);
+  useEffect(() => { setDirty(changed); }, [changed, setDirty]);
 
   function update(key: keyof ShopSettings, value: string) {
     setDraft(previous => ({ ...previous, [key]: value }));

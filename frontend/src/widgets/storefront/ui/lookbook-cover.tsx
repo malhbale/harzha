@@ -4,7 +4,6 @@ import { useEffect, useState, type ReactNode } from "react";
 import type { Product } from "@/entities/product";
 import type { Appearance } from "@/shared/model/appearance";
 import { formatCompactRubles } from "@/shared/lib/money";
-import { defaultCover } from "./branding";
 import { ShopIcon } from "./shop-icon";
 import styles from "./lookbook-cover.module.css";
 
@@ -31,9 +30,7 @@ function lookbook(products: Product[], appearance?: Appearance): Story[] {
     ...story, photo: `/demo/lookbook/${story.id}-cover.webp`, product: products.find(item => item.id === story.id),
   }));
 
-  const words = (appearance.headline ?? "Новый сезон").trim().split(/\s+/);
-  const accent = words.length > 1 ? words.pop() : undefined;
-  const slides: Story[] = [{ id: "cover", photo: appearance.cover ?? defaultCover, title: words.join(" "), accent }];
+  const slides: Story[] = [{ id: "cover", photo: appearance.cover ?? "", title: appearance.headline ?? "" }];
   for (const product of products.slice(0, 3)) {
     if (product.image) slides.push({ id: product.id, photo: product.image, title: product.category, product });
   }
@@ -58,17 +55,18 @@ export function LookbookCover({ name, products, appearance, actions, showCover, 
         </nav>
         <div className={styles.wordmark} data-long={name.length > 14} title={name}>
           {appearance?.logo && <img src={appearance.logo} alt="" />}
-          <span>{name}</span>
+          <h1>{name}</h1>
         </div>
         {actions}
       </div>
-      {showCover && <section className={styles.campaign} data-theme="dark" aria-label="Лукбук" aria-roledescription="Карусель"
+      {showCover && appearance && !appearance.cover && appearance.headline && <p className={styles.headline}>{appearance.headline}</p>}
+      {showCover && (!appearance || appearance.cover) && <section className={styles.campaign} data-theme="dark" aria-label={appearance ? "Обложка магазина" : "Лукбук"} aria-roledescription="Карусель"
         data-custom={!!appearance} data-item={!!appearance && !!featured}>
         <Image key={story.photo} data-glisse-backdrop="" alt="" fill unoptimized loading="eager"
           className={styles.photo} data-product={story.id} src={story.photo} />
         <div className={styles.copy} aria-live="polite" aria-atomic="true">
-          {slides.length > 1 && <p><span>Лукбук</span> <span>0{active + 1} / 0{slides.length}</span></p>}
-          {story.title && <h1>{story.title}{story.accent && <> <em>{story.accent}</em></>}</h1>}
+          {slides.length > 1 && <p>{!appearance && <span>Лукбук</span>} <span>0{active + 1} / 0{slides.length}</span></p>}
+          {story.title && <h2>{story.title}{story.accent && <> <em>{story.accent}</em></>}</h2>}
           {featured ? (
             <button className={`primary-button ${styles.product}`} onClick={() => onOpen(featured)}>
               <b>{featured.title}</b> <span>{formatCompactRubles(featured.priceKopecks)}</span>
@@ -76,7 +74,7 @@ export function LookbookCover({ name, products, appearance, actions, showCover, 
             </button>
           ) : products.length > 0 && <button className={`primary-button ${styles.product}`} onClick={onProducts}>К товарам <ShopIcon name="expand" /></button>}
         </div>
-        {slides.length > 1 && <div role="group" aria-label="Листать лукбук" className={styles.turn}>
+        {slides.length > 1 && <div role="group" aria-label={appearance ? "Листать подборку" : "Листать лукбук"} className={styles.turn}>
           <button className="icon-button" aria-label="Предыдущий товар" onClick={() => turn(-1)}><ShopIcon name="left" /></button>
           <button className="icon-button" aria-label="Следующий товар" onClick={() => turn(1)}><ShopIcon name="right" /></button>
         </div>}

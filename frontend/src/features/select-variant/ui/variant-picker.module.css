@@ -10,6 +10,12 @@
 .summary h3 { margin-block:8px; font-size:clamp(1.375rem,5cqi,1.875rem); font-weight:700; line-height:1.15; letter-spacing:-.04em; }
 .summary p { margin-top:12px; white-space:pre-line; }
 .summary strong { font-size:1.25rem; }
+.attributes > div {
+  display:grid; grid-template-columns:minmax(0,2fr) minmax(0,3fr); gap:12px;
+  padding-block:8px; border-bottom:1px solid var(--line); overflow-wrap:anywhere; font-size:.9375rem;
+}
+.attributes dt { color:var(--muted); }
+.attributes dd { font-weight:650; }
 .picker legend { margin-bottom:8px; font-weight:650; }
 .picker [role=status] { color:var(--error); margin-top:8px; }
 .choices { display:flex; flex-wrap:wrap; gap:10px; }

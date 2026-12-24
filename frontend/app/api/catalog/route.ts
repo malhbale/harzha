@@ -1,5 +1,5 @@
 import { revalidatePath } from "next/cache";
-import { currentShop, store } from "@/entities/seller";
+import { currentShop, staleProduct, store } from "@/entities/seller";
 import { readCatalogForm, readGallery, readImage } from "./upload";
 
 const fail = (error: string, status = 400) => Response.json({ error }, { status });
@@ -79,11 +79,11 @@ export async function POST(request: Request) {
     }
     default: return fail("Неизвестное действие.");
   }
-  if (error) return fail(error);
+  if (error) return fail(error, error === staleProduct ? 409 : 400);
   revalidatePath("/dashboard");
   revalidatePath("/" + owner);
   return Response.json({
-    items: catalog.list(owner, true),
+    items: catalog.editorItems(owner),
     published: catalog.published(owner),
     appearance: catalog.appearance(owner),
     categories: catalog.categories(owner),

@@ -1,10 +1,21 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import type { Appearance, ShopSettings } from "@/shared/model/appearance";
-import type { Product, ProductVariant } from "@/shared/model/product";
+import { productData, staleProduct } from "./product-input.ts";
+import type { Product } from "@/shared/model/product";
 import { normalizeSettings } from "./catalog-settings.ts";
 
-export type Listing = Product & { archived: boolean; draft: boolean };
+export type Listing = Product & { archived: boolean; draft: boolean; revision?: string };
+
+// Use the same projection on open and save. No write or backfill is needed
+// for existing listings. Replacing a photo also changes its identifier.
+const listingColumns = `item, archived, draft,
+  (SELECT json_group_array(photoId ORDER BY rowid) FROM listing_images WHERE listingId=listings.id) AS gallery`;
+
+function revision(row: Record<string, unknown>) {
+  const content = JSON.stringify([row.item, row.archived, row.draft, row.gallery]);
+  return createHash("sha256").update(content).digest("base64url");
+}
 
 // An omitted image is retained, null explicitly removes it.
 type ImageChanges = Partial<Record<"cover" | "logo", Uint8Array | null>>;
@@ -124,15 +135,15 @@ export function catalog(db: DatabaseSync) {
     });
   }
 
-  function list(owner: string, includeHidden = false): Listing[] {
-    return db.prepare(`SELECT item,archived,draft,
-        (SELECT json_group_array(photoId ORDER BY rowid) FROM listing_images WHERE listingId=listings.id) AS gallery
+  function list(owner: string, includeHidden = false, forEditor = false): Listing[] {
+    return db.prepare(`SELECT ${listingColumns}
       FROM listings WHERE owner=? AND ((${visible}) OR ?=1) ORDER BY rowid DESC`)
       .all(owner, Number(includeHidden)).map(row => {
         const item: Product = JSON.parse(String(row.item));
         const gallery: string[] = JSON.parse(String(row.gallery));
         return {
           ...item,
+          ...(forEditor && { revision: revision(row) }),
           ...(gallery.length ? { gallery: gallery.map(photoUrl) } : {}),
           archived: !!row.archived,
           draft: !!row.draft,
@@ -154,17 +165,16 @@ export function catalog(db: DatabaseSync) {
     if (!/^\d{1,8}(\.\d{1,2})?$/.test(price) || priceKopecks < 1) return "Укажите цену в рублях, например 2500.";
     const draft = form.get("draft");
     if (draft !== null && draft !== "true" && draft !== "false") return "Укажите статус товара.";
-    const colors = form.getAll("color"), sizes = form.getAll("size"), swatches = form.getAll("swatch");
-    const stock = new Set(form.getAll("stock"));
-    if (!colors.length || colors.length > 100 || sizes.length !== colors.length) return "Нужно от 1 до 100 вариантов.";
-    if (swatches.length && swatches.length !== colors.length) return "Укажите образец для каждого цвета или оставьте поле пустым.";
     const removeGallery = new Set(form.getAll("removeGallery"));
     const replaceGallery = form.getAll("replaceGallery");
     if (replaceGallery.length && replaceGallery.length !== gallery.length) return "Проверьте список заменяемых фото.";
 
     return transaction(() => {
-      const previous = id ? db.prepare("SELECT item,draft FROM listings WHERE owner=? AND id=?").get(owner, id) : undefined;
+      const previous = id ? db.prepare(`SELECT ${listingColumns} FROM listings WHERE owner=? AND id=?`).get(owner, id) : undefined;
       if (id && !previous) return "Товар не найден.";
+      if (previous && (form.has("productMode") || form.has("revision")) && form.get("revision") !== revision(previous)) {
+        return staleProduct;
+      }
       const old: Product | undefined = previous && JSON.parse(String(previous.item));
       if (!photo && !old) return "Добавьте фото товара.";
 
@@ -177,28 +187,10 @@ export function catalog(db: DatabaseSync) {
       const categoryName = hasCategory ? category
         : existingCategories.find(name => name.toLowerCase() === category.toLowerCase()) ?? category;
 
-      const seen = new Set<string>();
-      const variants: ProductVariant[] = [];
-      for (const [i, colorValue] of colors.entries()) {
-        const sizeValue = sizes[i];
-        const swatchValue = swatches[i];
-        if (typeof colorValue !== "string" || typeof sizeValue !== "string") return "Проверьте цвета и размеры.";
-        if (swatchValue !== undefined && (typeof swatchValue !== "string" || (swatchValue !== "" && !hex.test(swatchValue)))) {
-          return "Укажите образец цвета в формате #RRGGBB.";
-        }
-        const color = colorValue.trim(), size = sizeValue.trim();
-        const key = JSON.stringify([color, size]).toLowerCase();
-        if (!color || !size || color.length > 40 || size.length > 24 || size.toLowerCase() === "все" || seen.has(key)) {
-          return "Проверьте цвета и размеры. Варианты не должны повторяться.";
-        }
-        seen.add(key);
-        const match = old?.variants.find(v => v.color.toLowerCase() === color.toLowerCase() && v.size.toLowerCase() === size.toLowerCase());
-        const swatch = swatchValue ?? match?.swatch;
-        variants.push({ color, size, inStock: stock.has(String(i)), id: match?.id ?? randomUUID(), ...(swatch ? { swatch } : {}) });
-      }
+      const data = productData(form, old);
+      if (typeof data === "string") return data;
 
-      const previousGallery = id ? db.prepare("SELECT photoId FROM listing_images WHERE listingId=?").all(id)
-        .map(row => String(row.photoId)) : [];
+      const previousGallery: string[] = previous ? JSON.parse(String(previous.gallery)) : [];
       const removed = previousGallery.filter(photo => removeGallery.has(photoUrl(photo)));
       if (removed.length !== removeGallery.size) return "Дополнительное фото не найдено у этого товара.";
       const availablePhotos = new Map(previousGallery.map(photo => [photoUrl(photo), photo]));
@@ -217,7 +209,7 @@ export function catalog(db: DatabaseSync) {
 
       const photoId = photo ? randomUUID() : null;
       const item: Product = {
-        id: id || randomUUID(), title, category: categoryName, description, priceKopecks, variants,
+        id: id || randomUUID(), title, category: categoryName, description, priceKopecks, ...data,
         tone: "#eae7df", sku: old?.sku ?? randomUUID().slice(0, 8), image: photoId ? photoUrl(photoId) : old?.image,
       };
       const json = JSON.stringify(item);
@@ -298,6 +290,7 @@ export function catalog(db: DatabaseSync) {
 
   return {
     list, published, save, appearance, saveAppearance, categories, saveCategory, settings, saveSettings,
+    editorItems(owner: string) { return list(owner, true, true); },
     checkoutSnapshot(owner: string) {
       return transaction(() => published(owner) ? { products: list(owner), settings: settings(owner) } : undefined, "BEGIN");
     },
@@ -330,14 +323,13 @@ export function catalog(db: DatabaseSync) {
         if (!row) return "Товар не найден.";
 
         const source: Product = JSON.parse(String(row.item));
-        const { category, description, priceKopecks, tone, variants } = source;
         const copyId = randomUUID();
         const photoId = randomUUID();
         const suffix = " · копия";
         const title = source.title.slice(0, 100 - suffix.length).replace(/[\uD800-\uDBFF]$/, "").trimEnd() + suffix;
         const copy: Product = {
-          id: copyId, sku: copyId.slice(0, 8), title, category, description, priceKopecks, tone,
-          image: photoUrl(photoId), variants: variants.map(variant => ({ ...variant, id: randomUUID() })),
+          ...source, id: copyId, sku: copyId.slice(0, 8), title,
+          image: photoUrl(photoId), variants: source.variants.map(variant => ({ ...variant, id: randomUUID() })),
         };
         db.prepare(`INSERT INTO listings(id,owner,item,draft,photoId,photo)
           SELECT ?,owner,?,1,?,photo FROM listings WHERE owner=? AND id=?`)

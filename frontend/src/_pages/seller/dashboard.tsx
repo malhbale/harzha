@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { Listing } from "@/entities/seller";
 import type { Appearance, ShopSettings } from "@/shared/model/appearance";
@@ -36,6 +36,38 @@ const sections = {
 } as const;
 type Section = keyof typeof sections;
 
+function useLeaveConfirmation(changed: boolean) {
+  useLayoutEffect(() => {
+    if (!changed) return;
+    const url = window.location.href;
+    const navigation = (window as Window & { navigation?: { currentEntry: { index: number } } }).navigation;
+    const position = (): number => navigation?.currentEntry.index ?? window.history.state?.harzhaIndex ?? 0;
+    const originIndex = position();
+    let returning = false;
+    function beforeUnload(event: BeforeUnloadEvent) {
+      event.preventDefault();
+      event.returnValue = true;
+    }
+    function onHistory(event: Event) {
+      const leaving = window.location.href !== url;
+      if (!returning && (!leaving || window.confirm("Покинуть кабинет? Несохранённые изменения пропадут."))) return;
+      // Traversal already changed the address. Restore the original entry before
+      // App Router unmounts the editor, without rewriting the history stack.
+      event.preventDefault();
+      returning = leaving;
+      if (!returning) return;
+      const delta = originIndex - position();
+      if (delta) window.history.go(delta);
+    }
+    window.addEventListener("beforeunload", beforeUnload);
+    window.addEventListener("harzha:history", onHistory);
+    return () => {
+      window.removeEventListener("beforeunload", beforeUnload);
+      window.removeEventListener("harzha:history", onHistory);
+    };
+  }, [changed]);
+}
+
 export function Dashboard({ owner, initial }: { owner: string; initial: Catalog }) {
   const [{ items, published, appearance, categories, settings }, setCatalog] = useState(initial);
   const [section, setSection] = useState<Section>("overview");
@@ -53,12 +85,17 @@ export function Dashboard({ owner, initial }: { owner: string; initial: Catalog 
   const [publication, setPublication] = useState("");
   const [copy, setCopy] = useState<{ message: string; error?: boolean }>();
   const [dirty, setDirty] = useState(false);
+  const [productDirty, setProductDirty] = useState(false);
+  const [settingsDirty, setSettingsDirty] = useState(false);
+  const unsaved = dirty || productDirty || settingsDirty;
+  useLeaveConfirmation(unsaved);
   const running = useRef(false);
   const workspace = useRef<HTMLElement>(null);
   const lastSection = useRef(section);
   const router = useRouter();
   const active = items.filter(item => matches(item, "live"));
   const alerts = items.filter(item => matches(item, "out"));
+  const contacts = !!(settings.whatsappPhone || settings.telegramUsername);
   const listing = section === "overview" || section === "inventory";
   const busy = pending !== undefined;
   const path = "/" + owner;
@@ -179,11 +216,23 @@ export function Dashboard({ owner, initial }: { owner: string; initial: Catalog 
       <h1>Обзор магазина</h1>
       <div className={styles.tagline}>
         <span className={styles.status} data-live={published}>{published ? "Витрина открыта" : "Витрина скрыта"}</span>
-        <span>·</span>
+        {published && <a className={styles.storeLink} href={path} target="_blank" rel="noopener">
+          Открыть витрину <Icon name="external" size={16} />
+        </a>}
         <button type="button" onClick={copyLink} title="Скопировать адрес" aria-label={`Скопировать адрес витрины ${path}`}>
           <span>{path}</span><Icon name="copy" size={15} />
         </button>
       </div>
+      {items.length > 0 && !published && <div className={styles.nextStep}>
+        {active.length ? <>
+          <button type="button" className="option" disabled={busy} onClick={() => show("design")}>
+            <Icon name="design" size={18} /> Оформить витрину
+          </button>
+          <button type="button" className="primary-button" disabled={busy || editing} onClick={() => setPanel("publish")}>
+            Опубликовать витрину <Icon name="arrow" size={18} />
+          </button>
+        </> : <p>Откройте товар и включите «Показывать на витрине», чтобы подготовить его к публикации.</p>}
+      </div>}
       {items.length ? <div className={styles.stats}>
         {widgets.map(key => <button key={key} type="button" className={styles.stat} disabled={busy} onClick={() => filter(key)}>
           <span className={styles.row}><span className={styles.round}><Icon name={metrics[key].icon} size={17} /></span>
@@ -193,10 +242,10 @@ export function Dashboard({ owner, initial }: { owner: string; initial: Catalog 
         </button>)}
       </div> : <div className={styles.start}>
         <h2>Начните с первого товара</h2>
-        <p>Укажите цену, загрузите фото и выберите «Показывать на витрине». Затем опубликуйте магазин.</p>
+        <p>Добавьте фото, название, цену и категорию. Чтобы подготовить товар к публикации, выберите «Показывать на витрине».</p>
+        <p>Магазин останется скрытым, пока вы его не опубликуете.</p>
       </div>}
     </div>
-    <div className={styles.scene}><img src="/seller-shop.webp" alt="" /></div>
   </section>;
 
   return <div className={styles.dashboard}>
@@ -206,7 +255,7 @@ export function Dashboard({ owner, initial }: { owner: string; initial: Catalog 
           strokeWidth="2.5" strokeLinecap="round" aria-hidden="true"><path d="M5 6v13m14-14v13M5 13l14-4M10 4v5m4 6v5" /></svg></span>
         <span>harzha<b>.</b></span>
       </button>
-      <label className={`control ${styles.search}`} hidden={!listing || editing}>
+      <label className={`control ${styles.search}`} hidden={!listing || editing || !items.length}>
         <Icon name="search" size={20} />
         <input ref={search} type="search" value={query} disabled={busy || editing} maxLength={100}
           placeholder="Поиск по товарам" aria-label="Поиск по товарам" onChange={event => {
@@ -220,8 +269,8 @@ export function Dashboard({ owner, initial }: { owner: string; initial: Catalog 
           ? <a className={styles.open} href={path} target="_blank" rel="noopener" aria-label="Открыть витрину" title="Открыть витрину">
             <Icon name="external" size={20} /><span>Открыть витрину</span>
           </a>
-          : <button type="button" className={styles.open} disabled={busy} aria-label={publicationAction} title={publicationAction}
-            onClick={() => setPanel("publish")}><Icon name="shop" size={20} /><span>Опубликовать</span></button>}
+          : section !== "overview" || !active.length ? <button type="button" className={styles.open} disabled={busy || editing} aria-label={publicationAction} title={publicationAction}
+            onClick={() => setPanel("publish")}><Icon name="shop" size={20} /><span>Опубликовать</span></button> : null}
         <ThemeToggle />
         <button type="button" className={styles.alert} data-badge={!!alerts.length} aria-label="Уведомления"
           title="Уведомления" disabled={busy} onClick={() => setPanel("alerts")}><Icon name="bell" size={20} /></button>
@@ -258,7 +307,8 @@ export function Dashboard({ owner, initial }: { owner: string; initial: Catalog 
         <div className={styles.products} hidden={!listing}>
           <Inventory items={items} categories={categories} published={published} error={errorFor("save", "archive", "delete", "draft", "stock", "duplicate")}
             busy={busy} send={send} clearError={clearError} hero={section === "overview" ? hero : null}
-            query={query} setQuery={setQuery} mode={mode} setMode={setMode} selection={selection} onEditing={setEditing} resetKey={resetKey} />
+            query={query} setQuery={setQuery} mode={mode} setMode={setMode} selection={selection}
+            onEditing={setEditing} onProductDirty={setProductDirty} resetKey={resetKey} />
         </div>
         {visited.includes("categories") && <div hidden={section !== "categories"}>
           <Categories categories={categories} items={items} send={send} busy={busy} saving={pending === "category"}
@@ -269,7 +319,7 @@ export function Dashboard({ owner, initial }: { owner: string; initial: Catalog 
             saving={pending === "appearance"} error={errorFor("appearance")} setDirty={setDirty} clearError={clearError} />
         </div>}
         {visited.includes("settings") && <div hidden={section !== "settings"}>
-          <Settings saved={settings} send={send} busy={busy} saving={pending === "settings"}
+          <Settings saved={settings} send={send} busy={busy} saving={pending === "settings"} setDirty={setSettingsDirty}
             error={errorFor("settings")} clearError={clearError} />
         </div>}
       </main>
@@ -280,18 +330,24 @@ export function Dashboard({ owner, initial }: { owner: string; initial: Catalog 
         <a href="/">Главная Harzha</a>
         <button onClick={() => show("settings")}><Icon name="settings" />Настройки магазина</button>
         <button onClick={() => show("design")}><Icon name="design" />Конструктор витрины</button>
-        <button onClick={() => setPanel("publish")}><Icon name="external" />{publicationAction}</button>
+        <button disabled={editing} onClick={() => setPanel("publish")}><Icon name="external" />{publicationAction}</button>
         <button onClick={copyLink}><Icon name="copy" />Скопировать адрес</button>
         <Feedback error={copy?.error ? copy.message : undefined} success={copy?.message} />
         <button onClick={() => setPanel("widgets")}><Icon name="gear" />Виджеты обзора</button>
         <button onClick={() => setPanel("help")}><Icon name="help" />Подсказки</button>
-        <form action={logout}><button type="submit" aria-label="Выйти из кабинета"><Icon name="logout" />Выйти из кабинета</button></form>
+        <form action={logout} onSubmit={event => {
+          if (unsaved && !window.confirm("Выйти из кабинета? Несохранённые изменения пропадут.")) event.preventDefault();
+        }}><button type="submit" aria-label="Выйти из кабинета"><Icon name="logout" />Выйти из кабинета</button></form>
       </>}
       {panel === "publish" && <>
         <p>{published ? "Покупатели перестанут видеть витрину и её товары."
           : !active.length ? "Добавьте хотя бы один товар и включите «Показывать на витрине»."
           : dirty ? "Сохраните или отмените изменения в конструкторе перед публикацией."
           : "Покупателям станут доступны товары, отмеченные для показа на витрине."}</p>
+        {!published && !!active.length && !dirty && !contacts && <>
+          <p>Для заказа доступно только копирование текста. Чтобы принимать сообщения, добавьте WhatsApp или Telegram.</p>
+          <button type="button" onClick={() => show("settings")}>Добавить контакты</button>
+        </>}
         <Feedback error={errorFor("publish")} />
         {!published && (!active.length || dirty)
           ? <button onClick={() => show(dirty ? "design" : "inventory")}>{dirty ? "Открыть конструктор" : "Перейти к товарам"}</button>

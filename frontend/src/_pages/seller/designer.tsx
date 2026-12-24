@@ -4,7 +4,7 @@ import { sellerShop } from "@/entities/shop";
 import type { Accent, Appearance, ShopSettings } from "@/shared/model/appearance";
 import { Feedback } from "@/shared/ui/feedback";
 import { Icon } from "@/shared/ui/icon";
-import { defaultCover, ShopLogo, Storefront } from "@/widgets/storefront";
+import { ShopLogo, Storefront } from "@/widgets/storefront";
 import type { Send } from "./dashboard";
 import styles from "./dashboard.module.css";
 
@@ -66,7 +66,7 @@ export function Designer({ owner, products, saved, settings, send, busy, saving,
   const formElement = useRef<HTMLFormElement>(null);
   const viewSwitch = useRef<HTMLDivElement>(null);
   const actionBar = useRef<HTMLDivElement>(null);
-  const defaultTitle = saved.headline ?? "Новый сезон";
+  const defaultTitle = saved.headline ?? "";
   const headline = title ?? defaultTitle;
   const hex = color ?? saved.background;
   const valid = /^#[a-f0-9]{6}$/i.test(hex);
@@ -76,13 +76,7 @@ export function Designer({ owner, products, saved, settings, send, busy, saving,
   const changed = headline !== defaultTitle || cover.changed || logo.changed ||
     hex.toLowerCase() !== saved.background.toLowerCase() || accent !== savedAccent;
 
-  useEffect(() => {
-    setDirty(changed);
-    if (!changed) return;
-    function warn(event: BeforeUnloadEvent) { event.preventDefault(); }
-    window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
-  }, [changed, setDirty]);
+  useEffect(() => { setDirty(changed); }, [changed, setDirty]);
 
   const revealField = useCallback(() => {
     const active = document.activeElement;
@@ -219,7 +213,8 @@ export function Designer({ owner, products, saved, settings, send, busy, saving,
       <fieldset disabled={busy}>
         <section className={styles.panel} aria-labelledby="cover-title">
           <h2 id="cover-title">Обложка магазина</h2>
-          <img className={styles.cover} src={cover.src ?? defaultCover} alt="" />
+          {cover.src ? <img className={styles.cover} src={cover.src} alt="Обложка магазина" />
+            : <p className={styles.muted}>Без обложки покупатель сразу увидит каталог.</p>}
           {upload("cover")}
           <label className={styles.field}>Заголовок обложки
             <input className="control" maxLength={40} value={headline} placeholder="Без заголовка"

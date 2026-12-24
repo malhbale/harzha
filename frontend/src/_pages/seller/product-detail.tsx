@@ -4,8 +4,10 @@ import { useId, useLayoutEffect, useRef, type ReactNode } from "react";
 import { ProductPhoto } from "@/entities/product";
 import type { Listing } from "@/entities/seller";
 import { formatCompactRubles } from "@/shared/lib/money";
+import { propertyValue, variantLabel } from "@/shared/model/product";
 import { Feedback } from "@/shared/ui/feedback";
 import { Icon } from "@/shared/ui/icon";
+import inventoryStyles from "./inventory.module.css";
 import styles from "./products.module.css";
 
 export function CatalogDialog({ title, children, close, className, actions }: {
@@ -54,11 +56,6 @@ export function listingStatus(item: Listing, published: boolean) {
   return published ? "На витрине" : "Готов к публикации";
 }
 
-function variantLabel(color: string, size: string) {
-  if (size === "Единый") return color;
-  return color === "Основной" ? size : `${color} · ${size}`;
-}
-
 type ProductDetailProps = {
   item: Listing;
   published: boolean;
@@ -73,7 +70,9 @@ type ProductDetailProps = {
 
 export function ProductDetailBody({ item, published, busy, error, edit, zoom, toggleDraft, duplicate, restore }: ProductDetailProps) {
   const inStock = item.variants.some(variant => variant.inStock);
+  const showVariants = item.options?.length !== 0 && item.variants.length > 0;
   const variantsTitle = useId();
+  const propertiesTitle = useId();
 
   return <>
     <div className={styles.detailPhotoWrap}>
@@ -94,15 +93,25 @@ export function ProductDetailBody({ item, published, busy, error, edit, zoom, to
     </div>
     <dl className={styles.properties}>
       <div><dt><Icon name="category" size={16} /> Категория</dt><dd>{item.category}</dd></div>
-      <div><dt><Icon name="layers" size={16} /> Вариантов</dt><dd>{item.variants.length}</dd></div>
+      {showVariants && <div><dt><Icon name="layers" size={16} /> Вариантов</dt><dd>{item.variants.length}</dd></div>}
       <div><dt><Icon name="shop" size={16} /> Статус</dt><dd>{listingStatus(item, published)}</dd></div>
     </dl>
-    {item.variants.length > 0 && <div>
+    {item.description && <p className={inventoryStyles.description}>{item.description}</p>}
+    {!!item.attributes?.length && <section aria-labelledby={propertiesTitle}>
+      <h4 id={propertiesTitle}>Характеристики</h4>
+      <dl className={inventoryStyles.detailProperties}>
+        {item.attributes.map(property => <div key={property.name}>
+          <dt>{property.name}</dt>
+          <dd>{propertyValue(property)}</dd>
+        </div>)}
+      </dl>
+    </section>}
+    {showVariants && <div>
       <h4 id={variantsTitle}>Варианты</h4>
       <ul className={styles.chips} aria-labelledby={variantsTitle} tabIndex={item.variants.length > 4 ? 0 : undefined}>
-        {item.variants.map(({ id, color, size, swatch, inStock }) =>
-          <li key={id}>{swatch && <span style={{ backgroundColor: swatch }} />}
-            <p>{variantLabel(color, size)}{!inStock && <small>Нет в наличии</small>}</p>
+        {item.variants.map(variant =>
+          <li key={variant.id}>{variant.swatch && <span style={{ backgroundColor: variant.swatch }} />}
+            <p>{variantLabel(item, variant, " · ")}{!variant.inStock && <small>Нет в наличии</small>}</p>
           </li>
       )}</ul>
     </div>}

@@ -5,6 +5,7 @@ import { MAX_QUANTITY, type CartItem } from "@/entities/cart";
 import { ProductPhoto, type Product } from "@/entities/product";
 import type { Shop } from "@/entities/shop";
 import { formatRubles } from "@/shared/lib/money";
+import { variantLabel } from "@/shared/model/product";
 import { Icon } from "@/shared/ui/icon";
 import { usePrepareOrder } from "../model/use-prepare-order";
 import { OrderDraft } from "./order-draft";
@@ -74,13 +75,13 @@ export function CartPanel({ items, products, shop, onChange, onVariant, demo = f
           const blocked = unavailable.has(variantId);
           const product = line?.product ?? catalog.find((item) => item.variants.some((variant) => variant.id === variantId));
           const variant = product?.variants.find((item) => item.id === variantId);
-          const selectedLabel = variant && `${variant.color} / ${variant.size}`;
+          const selectedLabel = product && variant && variantLabel(product, variant);
           const title = line?.title ?? product?.title ?? "Товар из корзины";
           const choices = product?.variants.map((option) => {
             const existing = option.id === variantId ? 0 : quantities.get(option.id) ?? 0;
             const reason = !option.inStock || knownUnavailable.has(option.id) ? "нет в наличии"
               : existing + quantity > MAX_QUANTITY ? `в корзине будет больше ${MAX_QUANTITY} шт.` : "";
-            return { id: option.id, label: `${option.color} / ${option.size}`, existing, reason };
+            return { id: option.id, label: variantLabel(product, option), existing, reason };
           }) ?? [];
 
           return (
@@ -90,7 +91,7 @@ export function CartPanel({ items, products, shop, onChange, onVariant, demo = f
               )}
               <div className={styles.details}>
                 <h3>{title}</h3>
-                {blocked ? <p className={styles.unavailable}>Вариант недоступен · {quantity} шт.</p> : line && (
+                {blocked ? <p className={styles.unavailable}>{product?.options?.length === 0 ? "Товар недоступен" : "Вариант недоступен"} · {quantity} шт.</p> : line && (
                   <p className={styles.price}>
                     <strong>{formatRubles(line.subtotalKopecks)}</strong>
                     {quantity > 1 && <span>{formatRubles(line.priceKopecks)} за шт.</span>}
@@ -117,7 +118,7 @@ export function CartPanel({ items, products, shop, onChange, onVariant, demo = f
               </div>
               <div className={styles.actions}>
                 {!blocked && (
-                  <div className={styles.quantity} role="group" aria-label={`Количество: ${title}, ${variant?.color}, ${variant?.size}`}>
+                  <div className={styles.quantity} role="group" aria-label={`Количество: ${[title, selectedLabel].filter(Boolean).join(", ")}`}>
                     <button className="icon-button" type="button" aria-label="Уменьшить количество"
                       onClick={() => changeQuantity(variantId, quantity - 1, index)}>
                       <span aria-hidden="true">−</span>

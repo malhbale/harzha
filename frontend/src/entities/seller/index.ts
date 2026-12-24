@@ -3,6 +3,7 @@ import { cookies } from "next/headers";
 import { store } from "./store";
 import { authRequest, cookieName, readOwner } from "./auth";
 export { store } from "./store";
+export { staleProduct } from "./product-input";
 export { authRequest, cookieName, readOwner, sessionCookie, unavailable, migrationRequired } from "./auth";
 export type { Listing } from "./catalog";
 

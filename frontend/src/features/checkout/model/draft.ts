@@ -1,6 +1,7 @@
 import type { CartItem } from "@/entities/cart";
 import type { Product } from "@/entities/product";
 import { formatRubles } from "../../../shared/lib/money.ts";
+import { variantLabel } from "../../../shared/model/product.ts";
 
 export function prepareDraft(items: CartItem[], products: Product[]) {
   const lines = [];
@@ -19,6 +20,7 @@ export function prepareDraft(items: CartItem[], products: Product[]) {
       sku: product.sku,
       color: variant.color,
       size: variant.size,
+      selection: variantLabel(product, variant, ", "),
       quantity: item.quantity,
       priceKopecks: product.priceKopecks,
       subtotalKopecks: product.priceKopecks * item.quantity,
@@ -28,7 +30,10 @@ export function prepareDraft(items: CartItem[], products: Product[]) {
   const message = [
     "Здравствуйте! Хочу заказать:",
     "",
-    ...lines.map((line, index) => `${index + 1}. ${line.title}, арт. ${line.sku}, ${line.color}, ${line.size} — ${line.quantity} шт. × ${formatRubles(line.priceKopecks)}`),
+    ...lines.map((line, index) => {
+      const choice = line.selection ? `, ${line.selection}` : "";
+      return `${index + 1}. ${line.title}, арт. ${line.sku}${choice} — ${line.quantity} шт. × ${formatRubles(line.priceKopecks)}`;
+    }),
     "",
     `Итого: ${formatRubles(totalKopecks)}`,
     "Подтвердите, пожалуйста, наличие и условия доставки.",

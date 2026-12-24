@@ -4,12 +4,14 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "rea
 import type { Listing } from "@/entities/seller";
 import { ProductPhoto } from "@/entities/product";
 import { formatCompactRubles } from "@/shared/lib/money";
+import { propertyValue, variantLabel } from "@/shared/model/product";
 import { Feedback } from "@/shared/ui/feedback";
 import { Icon } from "@/shared/ui/icon";
 import type { Send } from "./dashboard";
 import { matches, type Mode } from "./metrics";
 import { CatalogDialog, listingStatus, ProductDetailBody } from "./product-detail";
 import { ProductEditor } from "./product-editor";
+import inventoryStyles from "./inventory.module.css";
 import styles from "./products.module.css";
 
 type Props = {
@@ -28,6 +30,7 @@ type Props = {
   resetKey: number;
   selection?: { id: string };
   onEditing: (value: boolean) => void;
+  onProductDirty: (value: boolean) => void;
 };
 
 type Sort = "" | "asc" | "desc";
@@ -39,9 +42,27 @@ const twoColumnCards = "(max-width: 720px)";
 
 const normalize = (value: string) => value.trim().toLocaleLowerCase("ru").replaceAll("ё", "е");
 
+function searchListing(item: Listing, words: string[]) {
+  if (!words.length) return true;
+  const text = normalize([
+    item.title, item.category, item.sku, item.description,
+    ...(item.attributes ?? []).map(property => `${property.name} ${propertyValue(property)}`),
+    ...item.variants.map(variant => variantLabel(item, variant, " ")),
+  ].join(" "));
+  return words.every(word => text.includes(word));
+}
+
+function stockActionLabel(item: Listing) {
+  const inStock = item.variants.some(variant => variant.inStock);
+  if (item.options?.length === 0) {
+    return inStock ? "Отметить товар как отсутствующий" : "Отметить товар в наличии";
+  }
+  return inStock ? "Отметить все варианты как отсутствующие" : "Вернуть все варианты в наличие";
+}
+
 export function Inventory({
   items, categories, busy, send, clearError, published = false, error, hero, query, setQuery, mode, setMode, resetKey,
-  selection, onEditing,
+  selection, onEditing, onProductDirty,
 }: Props) {
   const [sort, setSort] = useState<Sort>("");
   const [category, setCategory] = useState("");
@@ -59,10 +80,11 @@ export function Inventory({
   const restoreFocus = useRef(false);
 
   const pageSize = twoColumns ? 4 : 3;
+  const hasItems = items.length > 0;
   const search = normalize(query);
+  const words = search ? search.split(/\s+/) : [];
   const rows = items.filter(item => matches(item, mode) && (!category || category === item.category) &&
-    (!search || normalize([item.title, item.category, item.sku, ...item.variants.flatMap(variant => [variant.color, variant.size])]
-      .join(" ")).includes(search)));
+    searchListing(item, words));
   if (sort) rows.sort((a, b) => sort === "asc" ? a.priceKopecks - b.priceKopecks : b.priceKopecks - a.priceKopecks);
 
   const lastPage = Math.max(0, Math.ceil(rows.length / pageSize) - 1);
@@ -151,7 +173,7 @@ export function Inventory({
         setQuery("");
         resetFilters();
       }
-      setSuccess(editor ? "Изменения сохранены." : "Товар добавлен.");
+      setSuccess(editor ? "Изменения сохранены." : form.get("draft") === "true" ? "Товар сохранён как черновик." : "Товар добавлен.");
       closeEditor();
     }
   }
@@ -211,7 +233,9 @@ export function Inventory({
       archive: next ? "Товар перенесён в архив." : "Товар возвращён в каталог.",
       delete: "Товар удалён.",
       draft: next ? "Товар перенесён в черновики." : published ? "Товар виден на витрине." : "Товар готов к публикации.",
-      stock: next ? "Все варианты отмечены в наличии." : "Все варианты отмечены как отсутствующие.",
+      stock: item.options?.length === 0
+        ? next ? "Товар отмечен в наличии." : "Товар отмечен как отсутствующий."
+        : next ? "Все варианты отмечены в наличии." : "Все варианты отмечены как отсутствующие.",
       duplicate: "Копия сохранена в черновиках.",
     };
     setSuccess(messages[action]);
@@ -237,31 +261,31 @@ export function Inventory({
   if (editor !== undefined) {
     const currentCategory = editor ? items.find(item => item.id === editor.id)?.category : undefined;
     return <ProductEditor item={editor} currentCategory={currentCategory} categories={categories}
-      busy={busy} error={error} cancel={closeEditor} save={save} />;
+      busy={busy} error={error} cancel={closeEditor} save={save} onProductDirty={onProductDirty} />;
   }
 
-  const modes: [Mode, string][] = [["all", "Все"], ["live", published ? "На витрине" : "Готовы"], ["draft", "Черновики"]];
+  const modes: [Mode, string][] = [["all", "Все"], ["live", published ? "На витрине" : "Готовы к публикации"], ["draft", "Черновики"]];
   if (mode === "out") modes.push(["out", "Нет в наличии"]);
   if (mode === "stock") modes.push(["stock", "В наличии"]);
   modes.push(["archive", "Архив"]);
 
-  return <div className={styles.layout} data-empty={!items.length}>
+  return <div className={styles.layout} data-empty={!hasItems}>
     <div className={styles.center}>
       {hero}
       <section id="seller-products" className={styles.catalog} aria-labelledby="seller-products-title">
         <div className={styles.toolbar}>
           <h2 id="seller-products-title">Товары</h2>
-          <div className={styles.filters} role="group" aria-label="Показать товары">
+          {hasItems && <div className={styles.filters} role="group" aria-label="Показать товары">
             {modes.map(([value, label]) => <button key={value} ref={mode === value ? activeTab : undefined} type="button"
               aria-pressed={mode === value} onClick={() => switchMode(value)} disabled={busy}>
               {label}
             </button>)}
-          </div>
+          </div>}
           <div className={styles.toolbarActions}>
-            <button type="button" className={styles.icon} onClick={() => openOverlay({ type: "filters" })} disabled={busy}
+            {hasItems && <button type="button" className={styles.icon} onClick={() => openOverlay({ type: "filters" })} disabled={busy}
               aria-label="Фильтры и сортировка" title="Фильтры и сортировка" aria-haspopup="dialog">
               <Icon name="filter" size={18} />
-            </button>
+            </button>}
             <button ref={addButton} type="button" className={styles.primary} onClick={() => openEditor(null)} disabled={busy}>
               <Icon name="plus" size={18} /> Добавить товар
             </button>
@@ -269,7 +293,7 @@ export function Inventory({
         </div>
 
         <Feedback error={overlay || mobileItem ? undefined : error} success={success} />
-        {shown.length > 0 ? <ul className={styles.cards}>
+        {hasItems && (shown.length > 0 ? <ul className={styles.cards}>
           {shown.map(item => <li key={item.id}>
             <button className={styles.card} type="button" id={`select-listing-${item.id}`} aria-pressed={item.id === selected?.id}
               onClick={() => selectProduct(item)} disabled={busy}>
@@ -284,14 +308,17 @@ export function Inventory({
               <span className={styles.cardBottom}>
                 <strong>{formatCompactRubles(item.priceKopecks)}</strong><small>{item.category}</small>
               </span>
+              {!item.archived && <span className={inventoryStyles.cardAvailability}>
+                {item.variants.some(variant => variant.inStock) ? "В наличии" : "Нет в наличии"}
+              </span>}
             </button>
           </li>)}
         </ul> : <div className={styles.empty}>
           <Icon name={mode === "archive" ? "archive" : "products"} size={28} />
           <p>{search || category ? "Ничего не найдено"
-            : mode === "archive" ? "Архив пуст" : mode === "all" ? "Здесь появятся ваши товары" : "В этом списке пока нет товаров"}</p>
-        </div>}
-        <div className={styles.pagination}>
+            : mode === "archive" ? "Архив пуст" : "В этом списке пока нет товаров"}</p>
+        </div>)}
+        {hasItems && <div className={styles.pagination}>
           <p role="status">{rows.length > 0 && `${start + 1}–${start + shown.length} из ${rows.length}`}{category && ` · ${category}`}</p>
           <div className={styles.paginationActions}>
             {(category || search || sort) && <button className={styles.softButton} type="button" onClick={() => {
@@ -305,11 +332,11 @@ export function Inventory({
                 onClick={() => setPage(currentPage + 1)}><Icon name="right" size={16} /></button>
             </>}
           </div>
-        </div>
+        </div>}
       </section>
     </div>
 
-    <aside className={styles.detail} aria-labelledby="seller-product-detail">
+    {hasItems && <aside className={styles.detail} aria-labelledby="seller-product-detail">
       <div className={styles.detailTop}>
         <h2 id="seller-product-detail">Карточка товара</h2>
         {selected && <button className={styles.icon} type="button" aria-label="Действия с товаром" title="Действия с товаром"
@@ -318,7 +345,7 @@ export function Inventory({
         </button>}
       </div>
       {selected ? renderDetail(selected) : <p className={styles.sku}>Выберите товар в каталоге</p>}
-    </aside>
+    </aside>}
 
     {mobileItem && <CatalogDialog title="Карточка товара" className={styles.sheet} close={() => {
       if (!busy) { clearError(); setMobileId(""); }
@@ -330,7 +357,7 @@ export function Inventory({
       <Feedback success={success} />
     </CatalogDialog>}
 
-    {overlay?.type === "filters" && <CatalogDialog title="Фильтры и сортировка" close={closeOverlay}>
+    {hasItems && overlay?.type === "filters" && <CatalogDialog title="Фильтры и сортировка" close={closeOverlay}>
       <form className={styles.filterForm} onSubmit={applyFilters}>
         <label>Категория
           <select className="control" name="category" defaultValue={category}>
@@ -364,7 +391,7 @@ export function Inventory({
         </button>
         {!overlayItem.archived && <button type="button" aria-disabled={busy} onClick={() => void update(overlayItem, "stock")}>
           <Icon name="products" size={18} />
-          {overlayItem.variants.some(variant => variant.inStock) ? "Отметить все варианты как отсутствующие" : "Вернуть все варианты в наличие"}
+          {stockActionLabel(overlayItem)}
         </button>}
         <button type="button" aria-disabled={busy} onClick={() => void update(overlayItem, "archive")}>
           <Icon name="archive" size={18} /> {overlayItem.archived ? "Вернуть в каталог" : "Переместить в архив"}

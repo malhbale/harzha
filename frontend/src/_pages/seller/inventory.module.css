@@ -14,7 +14,13 @@
   gap: 8px;
 }
 
-.formActions > button svg { flex: none; }
+.formActions > button svg,
+.panel > button svg { flex: none; }
+
+.formActions > button,
+.panel > button { max-width: 100%; white-space: normal; }
+
+.leaveActions { margin-block-start: 16px; }
 
 .panel {
   border: 1px solid var(--line);
@@ -157,6 +163,7 @@
 .variant {
   border: 1px solid var(--line);
   border-radius: var(--radius-lg);
+  min-width: 0;
   padding: 12px;
   background: var(--canvas);
 }
@@ -194,6 +201,43 @@
   align-items: center;
   gap: 8px;
   padding-top: 8px;
+}
+
+.propertyActions {
+  display: flex;
+  justify-content: flex-end;
+  margin-block-start: 8px;
+}
+
+.description {
+  color: var(--muted);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.detailProperties {
+  display: grid;
+  gap: 8px;
+  margin-block-start: 8px;
+  font-size: .875rem;
+  overflow-wrap: anywhere;
+}
+
+.detailProperties div {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
+  gap: 4px 12px;
+  padding-block: 4px;
+}
+
+.detailProperties dt { color: var(--muted); }
+.detailProperties dd { margin: 0; font-weight: 700; }
+
+.cardAvailability {
+  margin-inline: 5px;
+  color: var(--muted);
+  font-size: .75rem;
+  overflow-wrap: anywhere;
 }
 
 .stock {
@@ -262,6 +306,7 @@
 
 .editorFooter {
   justify-items: start;
+  scroll-margin-block-end: calc(var(--nav-clearance, 0px) + 8px);
 }
 
 @media (max-width: 540px) {

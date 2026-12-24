@@ -14,7 +14,7 @@ export function useStorefront(shop: Shop, products: Product[], preview = false) 
   const [notice, setNotice] = useState("");
   const categories = [...new Set(products.map((product) => product.category))];
   const category = categories.includes(selectedCategory) ? selectedCategory : "Все";
-  const sizes = [...new Set(products.flatMap(product => product.variants.filter(v => v.inStock).map(v => v.size)))];
+  const sizes = [...new Set(products.flatMap(product => product.variants.flatMap(v => v.inStock && v.size ? [v.size] : [])))];
   const size = sizes.includes(selectedSize) ? selectedSize : "";
   const filtered = filterProducts(products, category, query, size);
   function resetFilters() {

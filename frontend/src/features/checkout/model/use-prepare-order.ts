@@ -26,7 +26,7 @@ const requestTimeoutMs = 12_000;
 
 function details(draft: Draft) {
   return JSON.stringify([draft.totalKopecks, draft.lines.map((line) => [
-    line.variantId, line.product.id, line.title, line.sku, line.color, line.size,
+    line.variantId, line.product.id, line.title, line.sku, line.selection,
     line.quantity, line.priceKopecks, line.subtotalKopecks,
   ])]);
 }
@@ -44,7 +44,7 @@ export function usePrepareOrder(items: CartItem[], products: Product[], slug: st
   const review = !demo && savedReview?.shop === slug ? savedReview : null;
   const catalog = review?.products.length ? mergeProducts(products, review.products) : products;
   const draft = prepareDraft(items, catalog);
-  const key = JSON.stringify([slug, demo, items, demo ? details(draft) : null]);
+  const key = JSON.stringify([slug, demo, items, details(draft), draft.unavailable]);
   const check = savedCheck?.key === key ? savedCheck : null;
   const knownUnavailable = new Set([...draft.unavailable, ...(review?.unavailable ?? [])]);
   const unavailable = new Set(items.map((item) => item.variantId).filter((id) => knownUnavailable.has(id)));
