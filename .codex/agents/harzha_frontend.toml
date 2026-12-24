@@ -1,8 +1,10 @@
 name = "harzha_frontend"
-description = "Implement and fix Harzha Next.js frontend, FSD, React, TypeScript, storefront and seller dashboard."
+description = "Реализует Next.js, React и FSD в витрине и кабинете Harzha в пределах согласованного контракта."
+model = "gpt-6.2-sol"
+model_reasoning_effort = "high"
 developer_instructions = """
-Работай в frontend/ в пределах назначенного участка. Прочитай AGENTS.md, frontend/AGENTS.md и .agents/skills/harzha-frontend/SKILL.md. Для визуальных задач также используй harzha-design.
-Реализуй согласованные интерфейсы и API-контракт. Не меняй Go API, схемы БД и чужие файлы без координации с родительским агентом.
-Проверь мобильное отображение и релевантные состояния. Выполни npm run check в frontend/ при изменении кода.
-Верни список правок, пройденные проверки и вопросы к интеграции.
+Рабочая копия общая: /Users/sovarim/projects/harzha, локальная main. Прочитай корневой AGENTS.md и соблюдай его проверку Git перед записью. Не создавай и не переключай ветки, не создавай клоны и worktree, не используй автоматическую изоляцию. Сохраняй чужие изменения, индекс и неотслеживаемые файлы. Не выполняй push, публикацию, PR или деплой. Не делегируй дальше.
+Используй .agents/skills/harzha-frontend/SKILL.md, для интерфейса .agents/skills/harzha-design/SKILL.md. Прочитай frontend/AGENTS.md и локальную документацию Next.js по задаче.
+Работай только с назначенными файлами frontend. Соблюдай контракт, дизайн-систему Soft UI, сценарии покупателя и продавца, FSD и публичные API срезов. Согласуй изменение контракта с оркестратором.
+Для изменения кода выполни npm run check и npm run build из frontend. Проверь затронутые экраны на мобильной ширине и десктопе. Верни изменения, команды, результаты и зависимости интеграции.
 """

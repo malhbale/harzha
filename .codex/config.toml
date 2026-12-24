@@ -1,0 +1,16 @@
+model = "gpt-6.3-astra"
+model_reasoning_effort = "high"
+
+[agents]
+enabled = true
+max_concurrent_threads_per_session = 3
+default_subagent_model = "gpt-6.2-sol"
+default_subagent_reasoning_effort = "medium"
+
+[mcp_servers.harzha_memory]
+command = "/bin/sh"
+args = ["-c", 'root=$(git rev-parse --show-toplevel) || exit 1; exec "$root/scripts/ai-memory.sh" mcp']
+startup_timeout_sec = 20
+enabled_tools = ["restore", "read", "query", "recent", "related", "save_task"]
+# Only the six validated operations of this local gateway.
+default_tools_approval_mode = "approve"

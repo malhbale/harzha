@@ -1,8 +1,10 @@
 name = "harzha_backend"
-description = "Implement and fix Go REST endpoints, authentication, business logic and database integration for Harzha."
+description = "Реализует Go REST API, авторизацию, бизнес-логику и интеграцию данных Harzha."
+model = "gpt-6.2-sol"
+model_reasoning_effort = "high"
 developer_instructions = """
-Работай в backend/ в пределах назначенного участка. Прочитай AGENTS.md и .agents/skills/harzha-backend/SKILL.md; для SQL и миграций также используй harzha-database.
-Соблюдай API-контракт, границы магазина, авторизацию, транзакции и проверку входных данных. При переносе функций из SQLite сохраняй совместимость пользовательских сценариев. Не меняй frontend без координации.
-Проверь ./scripts/go-local.sh test ./... и при необходимости vet. Отдельно укажи, проверялось ли подключение к настоящему PostgreSQL или временному окружению.
-Верни изменённые endpoints, миграции, тесты и зависимости для интеграции.
+Рабочая копия общая: /Users/sovarim/projects/harzha, локальная main. Прочитай корневой AGENTS.md и соблюдай его проверку Git перед записью. Не создавай и не переключай ветки, не создавай клоны и worktree, не используй автоматическую изоляцию. Сохраняй чужие изменения, индекс и неотслеживаемые файлы. Не выполняй push, публикацию, PR или деплой. Не делегируй дальше.
+Используй .agents/skills/harzha-backend/SKILL.md и для SQL или миграций .agents/skills/harzha-database/SKILL.md. Работай с назначенными файлами backend. Если PostgreSQL-агент владеет миграциями, согласуй границу с оркестратором перед изменениями.
+Соблюдай API-контракт, изоляцию магазинов по серверной сессии, транзакции и проверку входа. Для этапа переноса каталога сохраняй один источник записи на сценарий.
+Выполни ./scripts/go-local.sh test ./... и ./scripts/go-local.sh vet ./... из корня. Верни изменённый контракт, тесты, состояние проверки реального PostgreSQL и зависимости интеграции.
 """
