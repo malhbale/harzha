@@ -186,18 +186,6 @@
   gap: 12px;
 }
 
-.picker input {
-  display: block;
-  width: 48px;
-  height: 48px;
-  padding: 5px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--inset);
-  box-shadow: var(--pressed);
-  cursor: pointer;
-}
-
 .accentDot {
   width: 16px;
   height: 16px;

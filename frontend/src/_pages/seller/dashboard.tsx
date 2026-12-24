@@ -201,7 +201,7 @@ export function Dashboard({ owner, initial }: { owner: string; initial: Catalog 
           strokeWidth="2.5" strokeLinecap="round" aria-hidden="true"><path d="M5 6v13m14-14v13M5 13l14-4M10 4v5m4 6v5" /></svg></span>
         <span>harzha<b>.</b></span>
       </button>
-      <label className={styles.search}>
+      <label className={`control ${styles.search}`}>
         <Icon name="search" size={20} />
         <input ref={search} type="search" value={query} disabled={busy || editing} maxLength={100}
           placeholder="Поиск по товарам" aria-label="Поиск по товарам" onChange={event => {

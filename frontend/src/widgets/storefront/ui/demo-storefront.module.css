@@ -66,13 +66,10 @@
   .mobileNav { grid-template-columns:repeat(2,minmax(0,1fr)); position:static; }
 }
 .filters { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,auto); gap:12px; margin-bottom:16px; }
-.filters select { max-width:min(42cqw,18rem); padding-inline:10px; }
-.search { position:relative; min-width:0; }
-.search svg { position:absolute; top:50%; transform:translateY(-50%); left:14px; color:var(--muted); pointer-events:none; }
-.search input { padding-left:44px; }
+.filters select { max-width:min(42cqw,18rem); padding-left:10px; }
 .result { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; margin:-8px 0 16px; color:var(--contrast,var(--muted)); font-size:.875rem; }
 .result button { min-height:44px; text-decoration:underline; text-underline-offset:.2em; color:var(--accent-text); background:var(--canvas); font-weight:650; border-radius:var(--radius); padding-inline:10px; }
-.surface[data-custom=true] :is(.filters,.result) :focus-visible { box-shadow:0 0 0 6px var(--canvas); }
+.surface[data-custom=true] :is(.filters,.result) :is(:global(.control):focus-within,button:focus-visible) { box-shadow:0 0 0 6px var(--canvas); }
 @container shop (width < 23rem) {
   .filters { grid-template-columns:minmax(0,1fr); }
   .filters select { max-width:100%; }

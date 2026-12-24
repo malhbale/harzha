@@ -188,11 +188,6 @@
   text-transform: uppercase;
 }
 
-.swatch .colorPicker {
-  padding: 6px;
-  cursor: pointer;
-}
-
 .variantActions {
   display: flex;
   flex-wrap: wrap;

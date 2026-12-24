@@ -219,7 +219,7 @@ function SwatchField({ initial = "", variant }: { initial?: string; variant: num
         maxLength={7} pattern="#[0-9A-Fa-f]{6}" title="Введите # и шесть цифр или букв от A до F"
         onChange={event => setSwatch(event.target.value)} autoCapitalize="characters" spellCheck={false} />
     </label>
-    <input className={`control ${styles.colorPicker}`} type="color" value={valid ? swatch : "#e9ded0"}
+    <input className="control" type="color" value={valid ? swatch : "#e9ded0"}
       onChange={event => setSwatch(event.target.value.toUpperCase())} aria-label={`Выбрать образец цвета для варианта ${variant}`} />
   </div>;
 }

@@ -95,9 +95,9 @@ export function DemoStorefront({ shop, products, initialTheme, appearance, previ
         {savedOnly ? <h1 className={s.title}>Избранное</h1> : <>
           {shop.description && <p className={s.description}>{shop.description}</p>}
           {products.length > 0 && <div className={s.filters} role="search" aria-label="Фильтры каталога">
-            <label className={s.search}>
+            <label className="control">
               <ShopIcon name="search" />
-              <input ref={search} type="search" className="control" aria-label="Поиск по каталогу" placeholder="Поиск"
+              <input ref={search} type="search" aria-label="Поиск по каталогу" placeholder="Поиск"
                 maxLength={100} value={query} onChange={event => setQuery(event.target.value)} />
             </label>
             {!!sizes.length && <select className="control" aria-label="Размер" value={size} onChange={event => setSize(event.target.value)}>

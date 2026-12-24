@@ -179,9 +179,9 @@ export function Designer({ owner, products, saved, settings, send, busy, saving,
             </button>)}
           </div>
           <div className={styles.colorFields}>
-            <label className={styles.picker} title="Выбрать цвет">
+            <label title="Выбрать цвет">
               <span className="sr-only">Выбрать цвет фона</span>
-              <input type="color" value={background} onChange={event => { clearMessages(); setColor(event.target.value); }} />
+              <input className="control" type="color" value={background} onChange={event => { clearMessages(); setColor(event.target.value); }} />
             </label>
             <label className={styles.field}>Цвет в HEX
               <input className="control" type="text" aria-invalid={!valid} aria-describedby={valid ? undefined : "background-error"}
