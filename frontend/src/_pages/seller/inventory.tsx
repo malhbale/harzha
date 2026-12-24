@@ -2,65 +2,44 @@
 
 import { useState, useEffect, useRef } from "react";
 import type { FormEvent } from "react";
-import { useRouter } from "next/navigation";
+import type { Send } from "./dashboard";
 import type { Listing } from "@/entities/seller";
 import { ProductPhoto } from "@/entities/product";
 import { formatRubles } from "@/shared/lib/money";
 
-type Props={owner:string; initial:Listing[]; live:boolean};
+type Props = { items: Listing[]; busy: boolean; send: Send; clearError: () => void };
 
-export function Inventory({owner,initial,live}:Props) {
-  const [items,setItems]=useState(initial);
-  const [published,setPublished]=useState(live);
+export function Inventory({ items, busy, send, clearError }: Props) {
   const [archive,setArchive]=useState(false);
   const [editor,setEditor]=useState<Listing|null|undefined>();
-  const [busy,setBusy]=useState(false);
-  const [error,setError]=useState("");
-  const router=useRouter();
   const active=items.filter(p=>!p.archived);
   const rows=items.filter(p=>p.archived===archive);
   function open(item?:Listing|null){
-    setError("");
+    clearError();
     setEditor(item);
     window.scrollTo(0,0);
   }
-  async function send(action:string,form=new FormData(),id="",on=false){
-    if(busy) return;
-    setBusy(true);
-    setError("");
-    form.set("action",action);
-    form.set("id",id);
-    form.set("on",String(on));
-    try{
-      const response=await fetch("/api/catalog",{method:"POST",headers:{"x-harzha":"catalog"},body:form});
-      const data=await response.json();
-      if(!response.ok){setError(data.error);return;}
-      setItems(data.items);
-      setPublished(data.published);
-      if(action==="save"){setArchive(false);open();}
-      router.refresh();
-    }catch{setError("Изменения не сохранены. Проверьте соединение и повторите.");}
-    finally{setBusy(false);}
+  async function save(data: FormData) {
+    if (await send("save", data, editor?.id)) {
+      setArchive(false);
+      open();
+    }
+  }
+  function remove(item: Listing) {
+    if (window.confirm("Удалить «" + item.title + "» навсегда? Товар и его фото нельзя будет восстановить.")) {
+      void send("delete", undefined, item.id);
+    }
   }
   if(editor!==undefined) return <Editor item={editor} categories={[...new Set(items.map(p=>p.category))]}
-    busy={busy} error={error} cancel={()=>open()} save={data=>send("save",data,editor?.id)}/>;
+    busy={busy} cancel={()=>open()} save={save}/>;
   return <section className="inventory">
-    <div className="shop-summary">
-      <div><h1>{owner}</h1><p>{published?"Витрина опубликована":"Черновик · Видите только вы"}</p></div>
+    {!!items.length && <div className="manage-tools list-heading">
       <div className="manage-tools">
-        <a className="secondary-button" href={"/"+owner}>{published?"Открыть витрину":"Предпросмотр"}</a>
-        {!!active.length && <button className="primary-button" disabled={busy} onClick={()=>send("publish",undefined,"",!published)}>{published?"Скрыть витрину":"Опубликовать витрину"}</button>}
+        <button className="option" aria-pressed={!archive} onClick={()=>setArchive(false)}>В каталоге · {active.length}</button>
+        <button className="option" aria-pressed={archive} onClick={()=>setArchive(true)}>Архив · {items.length-active.length}</button>
       </div>
-    </div>
-    <div className="manage-tools list-heading">
-      <h2>Товары</h2>
-      {!!items.length && <button className="primary-button" onClick={()=>open(null)}>+ Добавить товар</button>}
-    </div>
-    {!!items.length && <div className="manage-tools">
-      <button className="option" aria-pressed={!archive} onClick={()=>setArchive(false)}>В каталоге · {active.length}</button>
-      <button className="option" aria-pressed={archive} onClick={()=>setArchive(true)}>Архив · {items.length-active.length}</button>
+      <button className="primary-button" disabled={busy} onClick={()=>open(null)}>+ Добавить товар</button>
     </div>}
-    {error && <p role="alert">{error}</p>}
     {!items.length ? <div className="first-product"><h3>В каталоге пока нет товаров</h3>
       <button className="primary-button" onClick={()=>open(null)}>+ Добавить первый товар</button></div> :
       !rows.length && <p className="empty">{archive?"Архив пуст":"Все товары в архиве"}</p>}
@@ -69,6 +48,7 @@ export function Inventory({owner,initial,live}:Props) {
       <div><h3>{item.title}</h3><p>{item.category} · {item.variants.some(v=>v.inStock)?"В наличии":"Нет в наличии"}</p>
         <strong>{formatRubles(item.priceKopecks)}</strong></div>
       <div className="manage-tools">
+        {archive && <button className="option delete-item" disabled={busy} onClick={()=>remove(item)}>Удалить</button>}
         {!archive && <button className="option" onClick={()=>open(item)} disabled={busy}>Изменить</button>}
         <button className="option" disabled={busy} onClick={()=>send("archive",undefined,item.id,!archive)}>{archive?"Вернуть в каталог":"В архив"}</button>
       </div>
@@ -76,8 +56,8 @@ export function Inventory({owner,initial,live}:Props) {
   </section>;
 }
 
-type EditorProps={item:Listing|null; categories:string[]; busy:boolean; error:string; cancel:()=>void; save:(form:FormData)=>void};
-function Editor({item,categories,busy,error,cancel,save}:EditorProps){
+type EditorProps={item:Listing|null; categories:string[]; busy:boolean; cancel:()=>void; save:(form:FormData)=>void};
+function Editor({item,categories,busy,cancel,save}:EditorProps){
   const [variants,setVariants]=useState(item?.variants??[{id:"first",color:"",size:"",inStock:true}]);
   const [image,setImage]=useState(item?.image);
   const sequence=useRef(0);
@@ -88,7 +68,7 @@ function Editor({item,categories,busy,error,cancel,save}:EditorProps){
   }
   return <form className="inventory editor" onSubmit={submit}>
     <button className="back-products" type="button" disabled={busy} onClick={cancel}>← К товарам</button>
-    <h1>{item?"Редактирование товара":"Новый товар"}</h1>
+    <h2>{item?"Редактирование товара":"Новый товар"}</h2>
     <fieldset disabled={busy}>
       <div className="edit-grid">
         <label className="photo-input">
@@ -115,7 +95,6 @@ function Editor({item,categories,busy,error,cancel,save}:EditorProps){
         {variants.length>1 && <button type="button" aria-label={"Удалить вариант "+(i+1)} onClick={()=>setVariants(variants.filter(x=>x!==v))}>×</button>}
       </div>)}
       <button type="button" className="option" disabled={variants.length>=100} onClick={()=>setVariants([...variants,{id:"new"+sequence.current++,color:"",size:"",inStock:true}])}>+ Добавить вариант</button>
-      {error && <p role="alert">{error}</p>}
       <div className="manage-tools editor-end">
         <button className="primary-button">{busy?"Сохраняем…":"Сохранить товар"}</button>
         <button className="secondary-button" type="button" onClick={cancel}>Отмена</button>

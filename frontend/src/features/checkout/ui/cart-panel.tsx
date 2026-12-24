@@ -84,7 +84,7 @@ export function CartPanel({ items, products, shop, onChange, demo }: Props) {
       </CartButton>
       {showDraft && draft.canPrepare && (
         <section className="draft-panel">
-          {!shop.whatsappPhone && !shop.telegramUsername && <p>Демонстрационный магазин. Отправка станет доступна после настройки контактов продавца.</p>}
+          {!shop.whatsappPhone && !shop.telegramUsername && <p>Скопируйте текст заказа и отправьте продавцу.</p>}
           {whatsapp && <a className="primary-button" href={whatsapp}>Открыть WhatsApp</a>}
           {telegram && <a className="primary-button" href={telegram}>Открыть Telegram</a>}
           {(shop.whatsappPhone && !whatsapp) || (shop.telegramUsername && !telegram) ? <p>Для этого контакта не удалось подготовить ссылку. Скопируйте текст заказа.</p> : null}

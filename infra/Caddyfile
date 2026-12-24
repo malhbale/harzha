@@ -1,5 +1,10 @@
 harzha.ru {
-    request_body {
+    # Обложка и логотип загружаются вместе, до 8 МиБ каждый.
+    request_body /api/catalog {
+        max_size 18MB
+    }
+    @other not path /api/catalog
+    request_body @other {
         max_size 10MB
     }
     handle /api/v1/* {

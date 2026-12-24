@@ -10,8 +10,6 @@ interface Props {
   product: Product;
   onAdd: (variantId: string) => void;
   demo?: boolean;
-  initialSize?: string;
-  initialCloseUp?: boolean;
 }
 
 const swatches: Record<string, string> = {
@@ -20,10 +18,8 @@ const swatches: Record<string, string> = {
   Бежевый: "#c5a88a",
 };
 
-export function VariantPicker({ product, onAdd, demo, initialSize, initialCloseUp = false }: Props) {
-  const [closeUp, setCloseUp] = useState(initialCloseUp);
+export function VariantPicker({ product, onAdd, demo }: Props) {
   const [variantId, setVariantId] = useState(() =>
-    product.variants.find((variant) => variant.inStock && variant.size === initialSize)?.id ??
     product.variants.find((variant) => variant.inStock)?.id ?? ""
   );
   const current = product.variants.find((variant) => variant.id === variantId);
@@ -36,12 +32,7 @@ export function VariantPicker({ product, onAdd, demo, initialSize, initialCloseU
     return (
       <section className={styles.picker}>
         <div className={styles.summary}>
-          <div className={styles.gallery}>
-            <ProductPhoto product={product} closeUp={closeUp} className={styles.photo} />
-            <Button size="sm" onClick={() => setCloseUp(!closeUp)}>
-              {closeUp ? "Целиком" : "Детали"}
-            </Button>
-          </div>
+          <ProductPhoto product={product} className={styles.photo} />
           <div>
             <span className={styles.sku}>Арт. {product.sku}</span>
             <h2>{product.title}</h2>

@@ -6,6 +6,8 @@ import { DatabaseSync } from "node:sqlite";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import sharp from "sharp";
+import { readImage } from "../app/api/catalog/upload.ts";
 
 const ownerId = "9a27da15-99f6-4f90-b2d9-bc965d972bad";
 
@@ -68,6 +70,7 @@ test("catalog protects private photos and rejects edits by another seller",async
   }
   assert.equal(catalog.save("shop_one",data,new Uint8Array([1,2])),undefined);
   const [item]=catalog.list("shop_one");
+  assert.ok(catalog.deleteArchived("shop_one",item.id));
   assert.equal(item.priceKopecks,420050);
   const photo=item.image!.split("/").at(-1)!;
   assert.ok(catalog.photo(photo,"shop_one"));
@@ -90,4 +93,74 @@ test("catalog protects private photos and rejects edits by another seller",async
   assert.equal(catalog.photo(photo),undefined);
   assert.equal(catalog.list("shop_one").length,0);
   assert.equal(catalog.list("shop_one",true).length,1);
+  assert.ok(catalog.deleteArchived("shop_two",item.id));
+  assert.equal(catalog.deleteArchived("shop_one",item.id),undefined);
+  assert.equal(catalog.list("shop_one",true).length,0);
+  assert.equal(catalog.photo(photo,"shop_one"),undefined);
+});
+
+test("shop design follows publication, preserves omitted photos and revokes replaced URLs", t=>{
+  const db=openStore(":memory:");
+  t.after(()=>db.close());
+  const {catalog}=db;
+  const owner="shop_one";
+  db.ensureOwner(owner,"id_one");
+  db.ensureOwner("shop_two","id_two");
+  assert.deepEqual(catalog.appearance(owner),{background:"#191b18"});
+  const cover=new Uint8Array([1]),logo=new Uint8Array([2]);
+  assert.equal(catalog.saveAppearance(owner,"#aabbcc",{cover,logo}),undefined);
+  const original=catalog.appearance(owner);
+  assert.equal(original.background,"#aabbcc");
+  assert.deepEqual(catalog.appearance("shop_two"),{background:"#191b18"});
+  const coverId=original.cover!.split("/").at(-1)!;
+  const logoId=original.logo!.split("/").at(-1)!;
+  assert.deepEqual(catalog.photo(coverId,owner),cover);
+  assert.deepEqual(catalog.photo(logoId,owner),logo);
+  assert.equal(catalog.photo(coverId),undefined);
+  assert.equal(catalog.photo(logoId,"shop_two"),undefined);
+  for(const color of ["#fff","transparent","#ffffff; background:none","123456",""]){
+    assert.ok(catalog.saveAppearance(owner,color,{cover:null,logo:null}));
+  }
+  assert.deepEqual(catalog.appearance(owner),original);
+  const data=new FormData();
+  for(const [key,value] of Object.entries({title:"Лён",category:"Рубашки",price:"4200",color:"Белый",size:"S"})){
+    data.set(key,value);
+  }
+  assert.equal(catalog.save(owner,data,new Uint8Array([3])),undefined);
+  assert.equal(catalog.publish(owner,true),undefined);
+  assert.deepEqual(catalog.photo(coverId),cover);
+  assert.deepEqual(catalog.photo(logoId,"shop_two"),logo);
+  assert.equal(catalog.saveAppearance(owner,"#F7F6F2",{cover:logo}),undefined);
+  const updated=catalog.appearance(owner);
+  assert.notEqual(updated.cover,original.cover);
+  assert.equal(updated.logo,original.logo);
+  assert.equal(catalog.photo(coverId,owner),undefined);
+  assert.equal(catalog.saveAppearance(owner,"#112233",{logo:null}),undefined);
+  assert.deepEqual(catalog.appearance(owner),{background:"#112233",cover:updated.cover});
+  assert.equal(catalog.photo(logoId,owner),undefined);
+  assert.ok(catalog.saveAppearance(owner,"#ffffff",{cover:null},"a".repeat(41)));
+  assert.equal(catalog.saveAppearance(owner,"#112233",{},"  Тихое лето "),undefined);
+  assert.equal(catalog.appearance(owner).headline,"Тихое лето");
+  assert.equal(catalog.appearance("shop_two").headline,undefined);
+  assert.equal(catalog.appearance(owner).cover,updated.cover);
+  const newId=updated.cover!.split("/").at(-1)!;
+  assert.deepEqual(catalog.photo(newId),logo);
+  catalog.publish(owner,false);
+  assert.equal(catalog.photo(newId),undefined);
+  assert.deepEqual(catalog.photo(newId,owner),logo);
+});
+
+test("catalog uploads validate content and convert transparent logo to WebP",async ()=>{
+  const form=new FormData();
+  assert.equal(await readImage(form,"cover"),undefined);
+  form.set("cover",new File(["invalid"],"cover.jpg",{type:"image/jpeg"}));
+  assert.equal(typeof await readImage(form,"cover"),"string");
+  form.set("cover",new File([new Uint8Array(8*1024*1024+1)],"big.jpg"));
+  assert.match(String(await readImage(form,"cover")),/8 МБ/);
+  const png=await sharp({create:{width:800,height:400,channels:4,background:"#00000000"}}).png().toBuffer();
+  form.set("logo",new File([new Uint8Array(png)],"logo.png"));
+  const result=await readImage(form,"logo");
+  assert.ok(Buffer.isBuffer(result));
+  const {format,width,height,hasAlpha}=await sharp(result).metadata();
+  assert.deepEqual({format,width,height,hasAlpha},{format:"webp",width:600,height:300,hasAlpha:true});
 });

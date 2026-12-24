@@ -5,12 +5,10 @@ interface Props {
   product: Product;
   className?: string;
   decorative?: boolean;
-  closeUp?: boolean;
   loading?: "eager" | "lazy";
 }
 
-export function ProductPhoto({ product, className = "", decorative = false, closeUp = false, loading }: Props) {
-  const focus = product.id === "trousers" ? "5%" : product.id === "top" ? "34%" : "18%";
+export function ProductPhoto({ product, className = "", decorative = false, loading }: Props) {
   return (
     <div className={`product-photo ${className}`} style={{ backgroundColor: product.tone }}>
       {product.image ? (
@@ -18,10 +16,9 @@ export function ProductPhoto({ product, className = "", decorative = false, clos
           loading={loading}
           unoptimized={product.image.startsWith("/api/catalog/")}
           src={product.image}
-          alt={decorative ? "" : closeUp ? `${product.title} — детали` : product.title}
+          alt={decorative ? "" : product.title}
           fill
-          sizes={closeUp ? "600px" : "(max-width: 600px) 50vw, 320px"}
-          style={closeUp ? { scale: "2.15", transformOrigin: `50% ${focus}` } : undefined}
+          sizes="(max-width: 600px) 50vw, 320px"
         />
       ) : <span aria-hidden="true">Фото товара</span>}
     </div>

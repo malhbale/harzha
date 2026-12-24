@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { currentShop, store } from "@/entities/seller";
 import { notFound } from "next/navigation";
-import { demoShop } from "@/entities/shop";
+import { demoShop, sellerShop } from "@/entities/shop";
 import { DemoPage } from "./demo-page";
 import { Storefront } from "@/widgets/storefront";
 
@@ -15,8 +15,7 @@ export async function StorefrontPage({ params }: { params: Promise<{ shopSlug: s
     const products=catalog.list(shopSlug);
     return <>
       {owner && <header className="home-shell home-header"><Link href="/dashboard">← В кабинет</Link>{live?"Опубликовано":"Черновик"}</header>}
-      {products.length ? <Storefront shop={{name:shopSlug,slug:shopSlug,description:"",deliveryInfo:"Условия доставки уточняются у продавца."}} products={products}/> :
-        <main className="home-shell"><section className="home-content"><h1 style={{overflowWrap:"anywhere"}}>{shopSlug}</h1><p>В каталоге пока нет товаров.</p></section></main>}
+      <Storefront shop={sellerShop(shopSlug)} products={products} appearance={catalog.appearance(shopSlug)} />
     </>;
   }
   return <DemoPage />;

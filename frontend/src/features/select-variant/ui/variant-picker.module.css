@@ -12,17 +12,6 @@
   align-items: center;
 }
 
-.gallery {
-  display: grid;
-  gap: 8px;
-  min-width: 0;
-}
-
-.gallery > button {
-  justify-self: center;
-  padding-inline: 8px;
-}
-
 .summary .photo {
   border-radius: 16px;
 }

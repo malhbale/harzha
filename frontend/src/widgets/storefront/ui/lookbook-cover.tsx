@@ -1,12 +1,14 @@
 import Image from "next/image";
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Button, Toolbar } from "glisse";
 import type { Product } from "@/entities/product";
+import type { Appearance } from "@/shared/model/appearance";
 import { formatCompactRubles } from "@/shared/lib/money";
+import { defaultCover } from "./branding";
 import { ShopIcon } from "./shop-icon";
 import styles from "./lookbook-cover.module.css";
 
-const stories = [
+const demoStories = [
   { id: "dress", title: "Тихое", accent: "лето" },
   { id: "shirt", title: "Лёгкий", accent: "лён" },
 ];
@@ -14,46 +16,71 @@ const stories = [
 interface Props {
   name: string;
   products: Product[];
+  appearance?: Appearance;
   actions: ReactNode;
+  showCover: boolean;
   onOpen: (product: Product) => void;
-  onCatalog: () => void;
+  onProducts: () => void;
   onDelivery: () => void;
 }
 
-export function LookbookCover({ name, products, actions, onOpen, onCatalog, onDelivery }: Props) {
+type Story = { id: string; photo: string; title: string; accent?: string; product?: Product };
+
+function lookbook(products: Product[], appearance?: Appearance): Story[] {
+  if (!appearance) return demoStories.map(story => ({
+    ...story, photo: `/demo/lookbook/${story.id}-cover.webp`, product: products.find(item => item.id === story.id),
+  }));
+
+  const words = (appearance.headline ?? "Новый сезон").trim().split(/\s+/);
+  const accent = words.length > 1 ? words.pop() : undefined;
+  const slides: Story[] = [{ id: "cover", photo: appearance.cover ?? defaultCover, title: words.join(" "), accent }];
+  for (const product of products.slice(0, 3)) {
+    if (product.image) slides.push({ id: product.id, photo: product.image, title: product.category, product });
+  }
+  return slides;
+}
+
+export function LookbookCover({ name, products, appearance, actions, showCover, onOpen, onProducts, onDelivery }: Props) {
   const [index, setIndex] = useState(0);
-  const story = stories[index];
-  const featured = products.find((item) => item.id === story.id);
-  const turn = (step: number) => setIndex((current) => (current + step + stories.length) % stories.length);
+  useEffect(() => { setIndex(0); }, [appearance?.cover, appearance?.headline]);
+  const slides = lookbook(products, appearance);
+  const active = index % slides.length;
+  const story = slides[active];
+  const featured = story.product;
+  const turn = (step: number) => setIndex(current => (current + step + slides.length) % slides.length);
 
   return (
     <header id="shop-top" className={styles.header}>
       <div className={styles.masthead}>
         <nav className={styles.nav} aria-label="О магазине">
-          <button type="button" onClick={onCatalog}>Каталог</button>
+          <button type="button" onClick={onProducts}>Товары</button>
           <button type="button" onClick={onDelivery}>Доставка и оплата</button>
         </nav>
-        <a className={styles.wordmark} href="#shop-top">{name}</a>
+        <a className={styles.wordmark} href="#shop-top" aria-label={name} title={name}>
+          {appearance?.logo && <img src={appearance.logo} alt="" />}
+          <span>{name}</span>
+        </a>
         {actions}
       </div>
-      <section className={styles.campaign} data-theme="dark" aria-label="Лукбук" aria-roledescription="Карусель">
-        <Image key={story.id} data-glisse-backdrop="" alt="" fill unoptimized loading="eager"
-          className={styles.photo} data-product={story.id} src={`/demo/lookbook/${story.id}-cover.webp`} />
+      {showCover && <section className={styles.campaign} data-theme="dark" aria-label="Лукбук" aria-roledescription="Карусель"
+        data-custom={!!appearance} data-item={!!appearance && !!featured}>
+        <Image key={story.photo} data-glisse-backdrop="" alt="" fill unoptimized loading="eager"
+          className={styles.photo} data-product={story.id} src={story.photo} />
         <div className={styles.copy} aria-live="polite" aria-atomic="true">
-          <p>Лукбук <span /> 0{index + 1} / 0{stories.length}</p>
-          <h1>{story.title} <em>{story.accent}</em></h1>
-          {featured && (
+          <p>Лукбук <span /> 0{active + 1} / 0{slides.length}</p>
+          {story.title && <h1>{story.title}{story.accent && <> <em>{story.accent}</em></>}</h1>}
+          {featured ? (
             <Button className={styles.product} onClick={() => onOpen(featured)}>
-              {featured.title} <span>{formatCompactRubles(featured.priceKopecks)}</span>
+              <b>{featured.title}</b> <span>{formatCompactRubles(featured.priceKopecks)}</span>
               <ShopIcon name="expand" />
             </Button>
-          )}
+          ) : <Button className={styles.product} onClick={onProducts}>К товарам <ShopIcon name="expand" /></Button>}
         </div>
-        <Toolbar aria-label="Листать лукбук" className={styles.turn} items={[
+        {slides.length > 1 && <Toolbar aria-label="Листать лукбук" className={styles.turn} items={[
           <Button key="prev" icon={<ShopIcon name="left" />} aria-label="Предыдущий товар" onClick={() => turn(-1)} />,
           <Button key="next" icon={<ShopIcon name="right" />} aria-label="Следующий товар" onClick={() => turn(1)} />,
-        ]} />
-      </section>
+        ]} />}
+      </section>}
     </header>
   );
 }

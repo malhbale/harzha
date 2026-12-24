@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useRef, useState, type SyntheticEvent } from "react";
-import { Button, Combobox, Modal, SearchField, SegmentedControl, Toolbar } from "glisse";
+import { useEffect, useRef, useState, type CSSProperties, type SyntheticEvent } from "react";
+import { Button, Modal, TabBar, Toolbar } from "glisse";
 import "glisse/styles.css";
 import "@fontsource/cormorant-garamond/500.css";
 import "@fontsource/cormorant-garamond/500-italic.css";
 import "@fontsource-variable/manrope";
+import type { Appearance } from "@/shared/model/appearance";
 import type { Shop } from "@/entities/shop";
 import { ProductPhoto, type Product } from "@/entities/product";
 import { CartPanel, prepareDraft } from "@/features/checkout";
@@ -21,25 +22,33 @@ interface Props {
   shop: Shop;
   products: Product[];
   initialTheme: "light" | "dark";
+  appearance?: Appearance;
+  preview?: boolean;
 }
 
-export function DemoStorefront({ shop, products, initialTheme }: Props) {
+export function DemoStorefront({ shop, products, initialTheme, appearance, preview = false }: Props) {
   const {
-    cart, count, changeQuantity, categories, category, setCategory, sizes, size, setSize, query, setQuery,
+    cart, count, changeQuantity, categories, category, setCategory,
     filtered, selected, panel, notice, openProduct, openCart, closePanel, add,
-  } = useStorefront(shop, products);
-  const favorites = useFavorites();
-  const [theme, setTheme] = useState(initialTheme);
-  const [closeUp, setCloseUp] = useState(false);
+  } = useStorefront(shop, products, preview);
+  const favorites = useFavorites(shop.slug, !preview);
+  const [alternate, setAlternate] = useState(false);
+  const theme = alternate ? (initialTheme === "light" ? "dark" : "light") : initialTheme;
+  const background = alternate ? undefined : appearance?.background;
+  const Root = preview ? "div" : "main";
   const dark = theme === "dark";
 
-  const [savedOnly, setSavedOnly] = useState(false);
+  const [section, setSection] = useState("home");
+  const home = section === "home";
+  const savedOnly = section === "saved";
   const [delivery, setDelivery] = useState(false);
   const [closing, setClosing] = useState(false);
-  const [searchOpen, setSearchOpen] = useState(false);
   const [floatingCart, setFloatingCart] = useState(false);
   const actionsRef = useRef<HTMLDivElement>(null);
-  const search = useRef<HTMLInputElement>(null);
+  const surface = useRef<HTMLElement>(null);
+  const catalog = useRef<HTMLElement>(null);
+
+  useEffect(() => { setAlternate(false); }, [appearance?.background]);
 
   useEffect(() => {
     if (!actionsRef.current) return;
@@ -48,13 +57,8 @@ export function DemoStorefront({ shop, products, initialTheme }: Props) {
     return () => observer.disconnect();
   }, []);
 
-  useEffect(() => {
-    if (searchOpen) search.current?.focus();
-  }, [searchOpen]);
-
-  const catalog = useRef<HTMLElement>(null);
   const total = count ? prepareDraft(cart.items, products).totalKopecks : 0;
-  const visible = savedOnly ? filtered.filter((item) => favorites.ids.includes(item.id)) : filtered;
+  const visible = savedOnly ? products.filter((item) => favorites.ids.includes(item.id)) : filtered;
   const title = delivery ? "Доставка и оплата" : panel === "cart" ? "Корзина" : "Товар";
 
   // Glisse завершает анимацию перед нативным событием close. До него сохраняем содержимое окна.
@@ -71,143 +75,130 @@ export function DemoStorefront({ shop, products, initialTheme }: Props) {
 
   function toggleTheme() {
     const next = dark ? "light" : "dark";
-    setTheme(next);
-    document.cookie = `harzha-demo-theme=${next}; Path=/demo; Max-Age=31536000; SameSite=Lax`;
+    setAlternate(!alternate);
+    if (!appearance) document.cookie = `harzha-demo-theme=${next}; Path=/demo; Max-Age=31536000; SameSite=Lax`;
   }
 
-  function resetFilters(keepSaved = false) {
+  function navigate(next: string) {
+    setSection(next);
+    if (preview) surface.current?.parentElement?.scrollTo({ top: 0 });
+    else window.scrollTo({ top: 0 });
+  }
+
+  function goToProducts() {
     setCategory("Все");
-    setSize("Все");
-    setQuery("");
-    setSearchOpen(false);
-    setSavedOnly(keepSaved);
-  }
-
-  function goToCatalog(saved: boolean) {
-    resetFilters(saved);
-    catalog.current?.scrollIntoView({
-      behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth",
+    setSection("home");
+    requestAnimationFrame(() => {
+      const target = catalog.current;
+      if (!target) return;
+      const behavior = matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth";
+      const screen = surface.current?.parentElement;
+      if (preview && screen) {
+        screen.scrollBy({ top: target.getBoundingClientRect().top - screen.getBoundingClientRect().top - screen.clientTop, behavior });
+      } else {
+        target.scrollIntoView({ behavior });
+      }
     });
   }
+
+  const cartContents = <CartPanel demo items={cart.items} products={products} shop={shop} onChange={changeQuantity} />;
 
   const actions = (
     <div ref={actionsRef} className={styles.actions}>
       <Toolbar aria-label="Меню магазина" className={styles.tools} data-theme={theme} items={[
-        <Button key="delivery" aria-label="Доставка и оплата" icon={<ShopIcon name="truck" />}
-          onClick={() => setDelivery(true)} />,
         <Button key="theme" aria-label={dark ? "Включить светлую тему" : "Включить тёмную тему"}
           icon={<ShopIcon name={dark ? "sun" : "moon"} />} onClick={toggleTheme} />,
-        <Button key="saved" aria-label="Избранное" aria-pressed={savedOnly} onClick={() => goToCatalog(!savedOnly)}
+        <Button key="saved" className={styles.savedTrigger} aria-label="Избранное" aria-pressed={savedOnly} onClick={() => navigate(savedOnly ? "home" : "saved")}
           icon={<ShopIcon name="heart" filled={savedOnly || favorites.ids.length > 0} />} />,
         <Button key="cart" className={styles.cartTrigger} aria-label={`Корзина, товаров: ${count}`} disabled={!cart.ready} onClick={openCart}
-          icon={<ShopIcon name="bag" />}><span className={styles.actionLabel}>Корзина</span>{count > 0 && <span className={styles.count}>{count}</span>}</Button>,
+          icon={<ShopIcon name="bag" />}><span>Корзина</span>{count > 0 && <span className={styles.count}>{count}</span>}</Button>,
       ]} />
     </div>
   );
 
   return (
-    <main data-theme={theme} className={styles.store}>
-      <LookbookCover name={shop.name} products={products} actions={actions}
-        onOpen={openProduct} onCatalog={() => goToCatalog(false)} onDelivery={() => setDelivery(true)} />
-      <section className={styles.catalog} ref={catalog} id="catalog" aria-label="Каталог">
-        <div className={styles.filters} data-search={searchOpen}>
-          <div className={styles.heading}>
-            <h2>{savedOnly ? "Избранное" : "Каталог"}<sup aria-live="polite">{visible.length}</sup></h2>
-            {savedOnly && <Button onClick={() => resetFilters()} aria-label="Все товары" icon={<ShopIcon name="close" />} />}
-          </div>
-          <div className={styles.photoMode}>
-            <SegmentedControl aria-label="Вид фотографий" size="lg" value={closeUp ? "detail" : "item"}
-              onValueChange={(value) => setCloseUp(value === "detail")}
-              items={[{ value: "item", label: "Целиком" }, { value: "detail", label: "Детали" }]} />
-          </div>
-          <div className={styles.categories}>
-            <SegmentedControl aria-label="Категории товаров" size="lg" value={category} onValueChange={setCategory}
-              items={["Все", ...categories].map((value) => ({ value, label: value }))} />
-          </div>
-          <div className={styles.chips} role="group" aria-label="Категории товаров">
-            {["Все", ...categories].map((name) => (
-              <Button key={name} aria-pressed={name === category} onClick={() => setCategory(name)}
-                variant={name === category ? "filled" : "glass"}>{name}</Button>
+    <Root ref={element => { surface.current = element; }} className={styles.surface} data-theme={theme} data-preview={preview}
+      data-custom={!!background && !["#191b18", "#f7f6f2"].includes(background.toLowerCase())}
+      style={background ? { "--paper": background } as CSSProperties : undefined}>
+      <div className={styles.store} data-theme={theme}>
+        <LookbookCover appearance={appearance} name={shop.name} products={products} actions={actions}
+          showCover={home} onOpen={openProduct} onProducts={goToProducts} onDelivery={() => setDelivery(true)} />
+        {home || savedOnly ? <section className={styles.catalog} ref={catalog} id="catalog" aria-label={savedOnly ? "Избранное" : "Товары"}>
+          {savedOnly && <h1 className={styles.title}>Избранное</h1>}
+          {home && categories.length > 0 && (
+            <div className={styles.categories} role="group" aria-label="Категории товаров">
+              {["Все", ...categories].map(name => (
+                <Button key={name} aria-pressed={name === category} onClick={event => {
+                  setCategory(name);
+                  event.currentTarget.scrollIntoView({ block: "nearest", inline: "nearest" });
+                }} variant={name === category ? "filled" : "glass"}>{name}</Button>
+              ))}
+            </div>
+          )}
+          <div className={styles.grid}>
+            {visible.map(product => (
+              <DemoCard key={product.id} product={product}
+                saved={favorites.ids.includes(product.id)}
+                onSave={() => favorites.toggle(product.id)} onOpen={() => openProduct(product)} />
             ))}
           </div>
-          <div className={styles.refine}>
-            <Button className={styles.photoToggle} icon={<ShopIcon name={closeUp ? "hanger" : "zoom"} />}
-              aria-label={closeUp ? "Показать товары целиком" : "Показать детали товаров"}
-              onClick={() => setCloseUp(!closeUp)} />
-            <Button className={styles.searchToggle} icon={<ShopIcon name={searchOpen ? "close" : "search"} />}
-              aria-expanded={searchOpen} aria-label={searchOpen ? "Закрыть поиск" : "Поиск товаров"}
-              onClick={() => { setSearchOpen(!searchOpen); setQuery(""); }} />
-            <SearchField className={styles.search} ref={search} aria-label="Поиск по названию или артикулу"
-              placeholder="Поиск" value={query} onValueChange={setQuery} size="lg" style={{ width: "100%" }}
-              onKeyDown={(event) => {
-                if (event.key === "Escape") { setQuery(""); setSearchOpen(false); }
-              }} />
-            <Combobox className={styles.size} aria-label="Размер" readOnly size="lg" aria-autocomplete="none"
-              value={size} onValueChange={(next) => setSize(next ?? "Все")}
-              inputValue={size === "Все" ? "Размер" : `Размер ${size}`}
-              onKeyDown={(event) => {
-                if ((event.key === "Enter" || event.key === " ") && event.currentTarget.getAttribute("aria-expanded") !== "true") {
-                  event.preventDefault();
-                  event.currentTarget.click();
-                }
-              }}
-              items={["Все", ...sizes].map((value) => ({ value }))} />
-          </div>
-        </div>
-        <div className={styles.grid}>
-          {visible.map((product) => (
-            <DemoCard key={product.id} product={product} closeUp={closeUp}
-              saved={favorites.ids.includes(product.id)}
-              onSave={() => favorites.toggle(product.id)} onOpen={() => openProduct(product)} />
-          ))}
-        </div>
-        {!visible.length && (
-          <div className={styles.empty} role="status">
-            <p>{savedOnly && !favorites.ids.length ? "Здесь появятся товары, которые вы отметите сердцем." : "По этим фильтрам ничего не найдено."}</p>
-            {savedOnly && favorites.ids.length > 0
-              ? <Button variant="filled" onClick={() => resetFilters(true)}>Сбросить фильтры</Button>
-              : <Button variant="filled" onClick={() => resetFilters()}>Показать все товары</Button>}
+          {!visible.length && (
+            <div className={styles.empty} role="status">
+              <p>{savedOnly ? "Здесь появятся товары, которые вы отметите сердцем." : "В магазине пока нет товаров."}</p>
+              {savedOnly && <Button variant="filled" onClick={goToProducts}>Все товары</Button>}
+            </div>
+          )}
+        </section> : <section className={styles.page}>
+          <h1 className={styles.title}>{section === "cart" ? "Корзина" : "Доставка и оплата"}</h1>
+          {section === "cart" ? cartContents : <p>{shop.deliveryInfo}</p>}
+        </section>}
+        <footer className={styles.footer}>
+          <a href="#shop-top" className={styles.logo}>{shop.name}</a>
+          {preview ? <span>Витрина на Harzha</span> : <a href="/">Витрина на Harzha</a>}
+        </footer>
+        {count > 0 && floatingCart && section !== "cart" && (
+          <div className={styles.basket}>
+            <Button icon={<ShopIcon name="bag" />} variant="filled" onClick={openCart}>
+              Корзина ({count}){total > 0 && <strong>{formatCompactRubles(total)}</strong>}
+            </Button>
           </div>
         )}
-      </section>
-      <footer className={styles.footer}>
-        <a href="#shop-top" className={styles.logo}>{shop.name}</a>
-        <a href="/">Витрина на Harzha</a>
-      </footer>
-      {count > 0 && floatingCart && (
-        <div className={styles.basket}>
-          <Button icon={<ShopIcon name="bag" />} variant="filled" onClick={openCart}>
-            Корзина ({count}){total > 0 && <strong>{formatCompactRubles(total)}</strong>}
-          </Button>
+        <div className={styles.mobileNav}>
+          <TabBar className={styles.tabs} aria-label="Разделы магазина" value={section} onValueChange={navigate}
+            items={[
+              { value: "home", label: "Главная", icon: <ShopIcon name="home" /> },
+              { value: "saved", label: "Избранное", icon: <ShopIcon name="heart" /> },
+              { value: "delivery", label: "Доставка", icon: <ShopIcon name="truck" /> },
+              { value: "cart", label: count ? `Корзина · ${count}` : "Корзина", icon: <ShopIcon name="bag" /> },
+            ]} />
         </div>
-      )}
-      <Modal size="lg" {...modalProps}>
-        <Modal.Header>
-          <Modal.Title>{title}</Modal.Title>
-          <Modal.Close aria-label="Закрыть" />
-        </Modal.Header>
-        <Modal.Body key={title}>
-          {delivery && <p>{shop.deliveryInfo}</p>}
-          {notice && <p role="status" className={styles.notice}>{notice}</p>}
-          {panel === "product" && selected && (
-            <VariantPicker demo product={selected} initialSize={size} onAdd={add}
-              initialCloseUp={closeUp} />
-          )}
-          {panel === "cart" && <CartPanel demo items={cart.items} products={products} shop={shop} onChange={changeQuantity} />}
-        </Modal.Body>
-      </Modal>
-    </main>
+        <Modal size="lg" {...modalProps}>
+          <Modal.Header>
+            <Modal.Title>{title}</Modal.Title>
+            <Modal.Close aria-label="Закрыть" />
+          </Modal.Header>
+          <Modal.Body key={title}>
+            {delivery && <p>{shop.deliveryInfo}</p>}
+            {notice && <p role="status" className={styles.notice}>{notice}</p>}
+            {panel === "product" && selected && (
+              <VariantPicker demo product={selected} onAdd={add} />
+            )}
+            {panel === "cart" && cartContents}
+          </Modal.Body>
+        </Modal>
+      </div>
+    </Root>
   );
 }
 
-function DemoCard({ product, closeUp, saved, onSave, onOpen }: {
-  product: Product; closeUp: boolean; saved: boolean; onSave: () => void; onOpen: () => void;
+function DemoCard({ product, saved, onSave, onOpen }: {
+  product: Product; saved: boolean; onSave: () => void; onOpen: () => void;
 }) {
   const sizes = [...new Set(product.variants.filter((item) => item.inStock).map((item) => item.size))];
   return (
     <article className={styles.product}>
       <div className={styles.picture} data-glisse-backdrop="">
-        <ProductPhoto product={product} closeUp={closeUp} decorative loading="eager" />
+        <ProductPhoto product={product} decorative loading="eager" />
       </div>
       <div className={styles.save}>
         <Button aria-label={`${saved ? "Убрать из избранного" : "В избранное"}: ${product.title}`} aria-pressed={saved}

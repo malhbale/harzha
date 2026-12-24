@@ -210,19 +210,17 @@ button:focus-visible, a:focus-visible, select:focus-visible { outline: 2px solid
 }
 
 /* Seller inventory */
-.inventory {padding:32px 0 64px;overflow-wrap:anywhere}
-.inventory h1,.inventory h2,.inventory h3 {font-weight:620;letter-spacing:-.04em;line-height:1.2}
-.inventory h1 {font-size:clamp(26px,4vw,36px)}
+.inventory {overflow-wrap:anywhere}
+.inventory h2,.inventory h3 {font-weight:620;letter-spacing:-.04em;line-height:1.2}
 .inventory h2 {font-size:24px}
 .inventory h3 {font-size:19px}
 .inventory p,.photo-input span {font-size:14px;color:#686a62;margin:6px 0}
 .inventory [role=alert] {color:#963326;margin-top:18px}
-.shop-summary,.first-product,.editor fieldset,.inventory-row {background:white;border:1px solid #e1e3da;border-radius:16px;padding:24px}
-.shop-summary,.manage-tools {display:flex;gap:10px;align-items:center;flex-wrap:wrap}
-.shop-summary,.list-heading {justify-content:space-between}
-.shop-summary {background:#e8ede1;gap:18px}
+.first-product,.editor fieldset,.inventory-row {background:white;border:1px solid #e1e3da;border-radius:16px;padding:24px}
+.manage-tools {display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.list-heading {justify-content:space-between}
 .inventory .primary-button,.inventory .secondary-button {font-size:14px;padding:10px 16px;min-height:44px}
-.list-heading {margin:36px 0 16px}
+.list-heading {margin-bottom:16px}
 .first-product {text-align:center;display:grid;justify-items:center;gap:22px;padding:64px 14px}
 .inventory-row {display:grid;align-items:center;grid-template-columns:78px minmax(0,1fr) auto;gap:18px;margin-top:12px;padding:14px}
 .inventory-row .product-photo {border-radius:8px}
@@ -247,8 +245,7 @@ button:focus-visible, a:focus-visible, select:focus-visible { outline: 2px solid
 .store-wordmark,.shop-profile-copy h1,.store-footer {overflow-wrap:anywhere}
 @media(max-width:650px){
   .seller-shell {padding:18px 15px}
-  .inventory {padding-top:20px}
-  .shop-summary,.editor fieldset {padding:16px}
+  .editor fieldset {padding:16px}
   .inventory-row {grid-template-columns:72px minmax(0,1fr);gap:12px}
   .inventory-row .manage-tools {grid-column:1/-1}
   .edit-grid {grid-template-columns:minmax(0,1fr);gap:16px}

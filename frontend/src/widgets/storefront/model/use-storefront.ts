@@ -3,26 +3,16 @@ import type { Shop } from "@/entities/shop";
 import type { Product } from "@/entities/product";
 import { useCart, MAX_LINES, MAX_QUANTITY } from "@/entities/cart";
 
-export function useStorefront(shop: Shop, products: Product[]) {
-  const cart = useCart(shop.slug);
-  const [category, setCategory] = useState("Все");
-  const [size, setSize] = useState("Все");
-  const [query, setQuery] = useState("");
+export function useStorefront(shop: Shop, products: Product[], preview = false) {
+  const cart = useCart(shop.slug, !preview);
+  const [selectedCategory, setCategory] = useState("Все");
   const [selected, setSelected] = useState<Product | null>(null);
   const [panel, setPanel] = useState<"cart" | "product" | null>(null);
   const [notice, setNotice] = useState("");
   const categories = [...new Set(products.map((product) => product.category))];
-  const sizes = [...new Set(products.flatMap((product) => product.variants.map((variant) => variant.size)))];
-  const normalizedQuery = query.trim().toLocaleLowerCase("ru-RU");
-  const filtered = products.filter((product) =>
-    (category === "Все" || product.category === category) &&
-    (size === "Все" || product.variants.some((variant) => variant.inStock && variant.size === size)) &&
-    (!normalizedQuery || `${product.title} ${product.description} ${product.sku} ${product.category}`.toLocaleLowerCase("ru-RU").includes(normalizedQuery)));
+  const category = categories.includes(selectedCategory) ? selectedCategory : "Все";
+  const filtered = category === "Все" ? products : products.filter(product => product.category === category);
   const count = cart.items.reduce((total, item) => total + item.quantity, 0);
-  const numberOfProducts = filtered.length;
-  const productCountLabel = numberOfProducts % 10 === 1 && numberOfProducts % 100 !== 11
-    ? "товар" : [2, 3, 4].includes(numberOfProducts % 10) && ![12, 13, 14].includes(numberOfProducts % 100) ? "товара" : "товаров";
-
   const openCart = () => { setPanel("cart"); setNotice(""); };
   const openProduct = (product: Product) => { setSelected(product); setPanel("product"); setNotice(""); };
   const add = (variantId: string) => {
@@ -42,7 +32,7 @@ export function useStorefront(shop: Shop, products: Product[]) {
     cart.change(id, quantity);
   };
   return {
-    cart, count, changeQuantity, categories, category, setCategory, sizes, size, setSize, query, setQuery,
-    filtered, numberOfProducts, productCountLabel, selected, panel, notice, openProduct, openCart, closePanel, add,
+    cart, count, changeQuantity, categories, category, setCategory,
+    filtered, selected, panel, notice, openProduct, openCart, closePanel, add,
   };
 }
