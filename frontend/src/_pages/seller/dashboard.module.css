@@ -1,4 +1,5 @@
 .dashboard {
+  color-scheme: light; color: var(--ink);
   --border: #e2e3dc;
   --secondary: #686e64;
   min-height: 100dvh;

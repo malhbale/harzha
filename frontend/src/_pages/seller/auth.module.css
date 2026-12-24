@@ -1,0 +1,18 @@
+.card { display:grid; margin:clamp(32px,8vh,96px) auto; max-width:940px; }
+.photo { background:url("/demo/dress.webp") center / cover; border-radius:var(--radius-lg); }
+.form { display:grid; align-content:center; gap:20px; min-width:0; width:100%; max-width:28rem; margin:auto; }
+.form h1 { font-size:clamp(1.75rem,3vw,2.25rem); font-weight:750; letter-spacing:-.05em; line-height:1.2; margin-bottom:8px; }
+.form label { font-size:.9375rem; font-weight:650; }
+.form .field { display:flex; align-items:center; gap:6px; margin-top:8px; padding-block:2px; color:var(--muted); }
+.field input { width:100%; background:transparent; min-height:44px; color:var(--text); outline:none; }
+.field:focus-within { outline:2px solid var(--focus); outline-offset:3px; }
+.field button,.form a { font-size:.875rem; font-weight:700; color:var(--accent-text); min-height:44px; }
+.form a { text-decoration:underline; display:inline-flex; align-items:center; }
+.form small,.form p:not([role]) { color:var(--muted); font-size:.875rem; }
+.form small { display:block; margin-top:6px; overflow-wrap:anywhere; }
+.form p:last-child { text-align:center; }
+@media(min-width:800px) {
+  .card { grid-template-columns:42% minmax(0,1fr); background:var(--surface); padding:12px; border-radius:var(--panel); box-shadow:var(--raised); }
+  .form { padding:clamp(28px,4vw,48px) 28px; min-height:510px; }
+}
+.field button { flex:none; white-space:nowrap; }

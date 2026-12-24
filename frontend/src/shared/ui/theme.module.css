@@ -1,0 +1,6 @@
+.toggle > span:last-child, :global(html[data-mode=dark]) .toggle > span:first-child { display: none; }
+:global(html[data-mode=dark]) .toggle > span:last-child { display: block; }
+@media(prefers-color-scheme:dark) {
+  :global(html:not([data-mode])) .toggle > span:first-child { display:none; }
+  :global(html:not([data-mode])) .toggle > span:last-child { display:block; }
+}

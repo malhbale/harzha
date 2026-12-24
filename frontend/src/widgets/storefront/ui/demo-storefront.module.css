@@ -18,6 +18,12 @@
   padding: 0 18px 18px;
 }
 
+:global(html):has(.surface[data-theme="light"][data-preview="false"]), .surface[data-theme="light"] {
+  color-scheme: light;
+  color: var(--ink);
+  background: var(--paper);
+}
+
 /* Glisse renders popovers outside the store. A preview must not recolour the dashboard. */
 :global(html):has(.surface[data-theme="dark"][data-preview="false"]), .surface[data-theme="dark"] {
   color-scheme: dark;

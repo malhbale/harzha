@@ -1,19 +1,27 @@
 import Link from "next/link";
-
 import { currentShop } from "@/entities/seller";
+import { PlatformHeader } from "@/shared/ui/platform-header";
+import { Icon } from "@/shared/ui/icon";
+import { Collection } from "./collection";
+import s from "./home.module.css";
 
 export async function HomePage() {
-  const name=await currentShop();
-  return (
-    <main className="home-shell">
-      <header className="home-header"><span className="harzha-logo">harzha.</span><Link href={name?"/dashboard":"/login"}>{name?"Мой магазин":"Войти"}</Link></header>
-      <section className="home-content">
-        <p className="eyebrow">Интернет-витрины</p>
-        <h1>Твой магазин<br />в одной ссылке.</h1>
-        <p>Каталог, корзина и заказы в WhatsApp или Telegram.</p>
-        <Link className="primary-button" href={name?"/dashboard":"/register"}>{name?"Мой магазин":"Создать магазин"}</Link>{" "}
-        <Link className="secondary-button" href="/demo">Открыть демо-витрину</Link>
-      </section>
-    </main>
-  );
+  const name = await currentShop();
+  return <main className="home-shell">
+    <PlatformHeader login={!name} />
+    <section className={s.hero}>
+      <div>
+        <p className={s.kicker}>Витрины для магазинов одежды</p>
+        <h1>Ваш магазин<br /><em>в одной ссылке</em></h1>
+        <p className={s.intro}>Соберите каталог, поделитесь ссылкой и&nbsp;принимайте заказы в&nbsp;WhatsApp или Telegram.</p>
+        <div className={s.actions}>
+          <Link className="primary-button" href={name ? "/dashboard" : "/register"}>
+            {name ? "Мой магазин" : "Создать магазин"} <Icon name="right" />
+          </Link>
+          <Link className="secondary-button" href="/demo">Открыть демо-витрину</Link>
+        </div>
+      </div>
+      <Collection />
+    </section>
+  </main>;
 }

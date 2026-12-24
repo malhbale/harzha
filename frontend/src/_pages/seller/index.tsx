@@ -1,4 +1,5 @@
-import Link from "next/link";
+import { PlatformHeader } from "@/shared/ui/platform-header";
+import s from "./auth.module.css";
 import { redirect } from "next/navigation";
 import { Dashboard } from "./dashboard";
 import { currentShop, store } from "@/entities/seller";
@@ -10,12 +11,10 @@ async function SellerPage({register=false,searchParams}:AuthPageProps & {registe
   if(await currentShop()) redirect("/dashboard");
   const code=(await searchParams)?.error;
   const error=typeof code==="string" && Object.hasOwn(messages,code) ? messages[code as Failure] : "";
-  return <main className="home-shell seller-shell">
-    <header className="home-header">
-      <Link href="/" className="harzha-logo">harzha.</Link>
-    </header>
-    <section className="seller-card">
-      <div className="seller-photo" aria-hidden="true"/>
+  return <main className="home-shell">
+    <PlatformHeader />
+    <section className={s.card}>
+      <div className={s.photo} aria-hidden="true" />
       <SellerForm register={register} initialError={error}/>
     </section>
   </main>;
