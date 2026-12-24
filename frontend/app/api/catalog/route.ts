@@ -17,12 +17,25 @@ export async function POST(request: Request) {
   const form = await readCatalogForm(request);
   if (typeof form === "string") return fail(form);
   const catalog = store().catalog;
-  const on = form.get("on") === "true";
+  const flag = form.get("on");
+  const on = flag === "true";
+  const action = form.get("action");
   let error;
-  switch (form.get("action")) {
+  switch (action) {
     case "publish": error = catalog.publish(owner, on); break;
     case "archive": error = catalog.archive(owner, String(form.get("id")), on); break;
     case "delete": error = catalog.deleteArchived(owner, String(form.get("id"))); break;
+    case "draft":
+    case "stock":
+    case "duplicate": {
+      const id = form.get("id");
+      if (typeof id !== "string" || !id) return fail("Укажите товар.");
+      if (action !== "duplicate" && flag !== "true" && flag !== "false") return fail("Укажите статус товара.");
+      error = action === "draft" ? catalog.setDraft(owner, id, on)
+        : action === "stock" ? catalog.setStock(owner, id, on)
+          : catalog.duplicate(owner, id);
+      break;
+    }
     case "appearance": {
       const accent = form.get("accent");
       if (accent !== null && typeof accent !== "string") return fail("Выберите акцент витрины.");

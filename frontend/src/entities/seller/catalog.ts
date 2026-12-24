@@ -307,6 +307,48 @@ export function catalog(db: DatabaseSync) {
         db.prepare(on ? "INSERT OR IGNORE INTO published_shops VALUES(?)" : "DELETE FROM published_shops WHERE owner=?").run(owner);
       });
     },
+    setDraft(owner: string, id: string, draft: boolean) {
+      return transaction(() => {
+        const updated = db.prepare("UPDATE listings SET draft=? WHERE owner=? AND id=? AND archived=0")
+          .run(Number(draft), owner, id);
+        if (!updated.changes) return "Товар не найден в каталоге.";
+        if (draft) hideEmptyShop(owner);
+      });
+    },
+    setStock(owner: string, id: string, inStock: boolean) {
+      return transaction(() => {
+        const row = db.prepare("SELECT item FROM listings WHERE owner=? AND id=? AND archived=0").get(owner, id);
+        if (!row) return "Товар не найден в каталоге.";
+        const item: Product = JSON.parse(String(row.item));
+        item.variants = item.variants.map(variant => ({ ...variant, inStock }));
+        db.prepare("UPDATE listings SET item=? WHERE owner=? AND id=?").run(JSON.stringify(item), owner, id);
+      });
+    },
+    duplicate(owner: string, id: string) {
+      return transaction(() => {
+        const row = db.prepare("SELECT item FROM listings WHERE owner=? AND id=?").get(owner, id);
+        if (!row) return "Товар не найден.";
+
+        const source: Product = JSON.parse(String(row.item));
+        const { category, description, priceKopecks, tone, variants } = source;
+        const copyId = randomUUID();
+        const photoId = randomUUID();
+        const suffix = " · копия";
+        const title = source.title.slice(0, 100 - suffix.length).replace(/[\uD800-\uDBFF]$/, "").trimEnd() + suffix;
+        const copy: Product = {
+          id: copyId, sku: copyId.slice(0, 8), title, category, description, priceKopecks, tone,
+          image: photoUrl(photoId), variants: variants.map(variant => ({ ...variant, id: randomUUID() })),
+        };
+        db.prepare(`INSERT INTO listings(id,owner,item,draft,photoId,photo)
+          SELECT ?,owner,?,1,?,photo FROM listings WHERE owner=? AND id=?`)
+          .run(copyId, JSON.stringify(copy), photoId, owner, id);
+
+        const gallery = db.prepare("SELECT photoId FROM listing_images WHERE listingId=? ORDER BY rowid").all(id);
+        const copyPhoto = db.prepare(`INSERT INTO listing_images(listingId,photoId,photo)
+          SELECT ?,?,photo FROM listing_images WHERE listingId=? AND photoId=?`);
+        for (const photo of gallery) copyPhoto.run(copyId, randomUUID(), id, String(photo.photoId));
+      });
+    },
     archive(owner: string, id: string, on: boolean) {
       return transaction(() => {
         if (!db.prepare("UPDATE listings SET archived=? WHERE owner=? AND id=?").run(Number(on), owner, id).changes) return "Товар не найден.";

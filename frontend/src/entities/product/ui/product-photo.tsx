@@ -3,14 +3,17 @@ import type { Product } from "../model/types";
 
 interface Props {
   product: Product;
+  as?: "div" | "span";
   className?: string;
   decorative?: boolean;
   loading?: "eager" | "lazy";
 }
 
-export function ProductPhoto({ product, className = "", decorative = false, loading }: Props) {
+export function ProductPhoto({ product, as: Tag = "div", className = "", decorative = false, loading }: Props) {
   return (
-    <div className={`product-photo ${className}`} style={{ backgroundColor: product.tone }}>
+    <Tag className={`product-photo ${className}`} style={{
+      backgroundColor: product.image ? `var(--product-photo-background, ${product.tone})` : product.tone,
+    }}>
       {product.image ? (
         <Image
           loading={loading}
@@ -21,6 +24,6 @@ export function ProductPhoto({ product, className = "", decorative = false, load
           sizes="(max-width: 600px) 50vw, 320px"
         />
       ) : <span aria-hidden="true">Фото товара</span>}
-    </div>
+    </Tag>
   );
 }

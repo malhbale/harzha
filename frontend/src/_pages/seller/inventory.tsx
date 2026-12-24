@@ -1,14 +1,16 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import type { Listing } from "@/entities/seller";
 import { ProductPhoto } from "@/entities/product";
-import { formatRubles } from "@/shared/lib/money";
+import { formatCompactRubles } from "@/shared/lib/money";
 import { Feedback } from "@/shared/ui/feedback";
 import { Icon } from "@/shared/ui/icon";
 import type { Send } from "./dashboard";
+import { matches, type Mode } from "./metrics";
+import { CatalogDialog, listingStatus, ProductDetailBody } from "./product-detail";
 import { ProductEditor } from "./product-editor";
-import styles from "./inventory.module.css";
+import styles from "./products.module.css";
 
 type Props = {
   items: Listing[];
@@ -18,206 +20,371 @@ type Props = {
   clearError: () => void;
   published?: boolean;
   error?: string;
+  hero: ReactNode;
+  query: string;
+  setQuery: (query: string) => void;
+  mode: Mode;
+  setMode: (mode: Mode) => void;
+  resetKey: number;
+  selection?: { id: string };
+  onEditing: (value: boolean) => void;
 };
 
-export function Inventory({ items, categories, busy, send, clearError, published, error }: Props) {
-  const [archive, setArchive] = useState(false);
+type Sort = "" | "asc" | "desc";
+type Overlay = { type: "filters" } | { type: "actions" | "zoom" | "delete"; id: string };
+type ItemAction = "archive" | "delete" | "draft" | "stock" | "duplicate";
+
+const compactDetail = "(max-width: 1000px)";
+const twoColumnCards = "(max-width: 720px)";
+
+const normalize = (value: string) => value.trim().toLocaleLowerCase("ru").replaceAll("ё", "е");
+
+export function Inventory({
+  items, categories, busy, send, clearError, published = false, error, hero, query, setQuery, mode, setMode, resetKey,
+  selection, onEditing,
+}: Props) {
+  const [sort, setSort] = useState<Sort>("");
+  const [category, setCategory] = useState("");
+  const [page, setPage] = useState(0);
+  const [selectedId, setSelectedId] = useState("");
+  const [mobileId, setMobileId] = useState("");
   const [editor, setEditor] = useState<Listing | null>();
-  const [target, setTarget] = useState<Listing>();
-  const [pendingItem, setPendingItem] = useState<string>();
+  const [overlay, setOverlay] = useState<Overlay>();
   const [success, setSuccess] = useState("");
+  const [twoColumns, setTwoColumns] = useState(false);
+  const [focusRequest, setFocusRequest] = useState<{ itemId: string; toFilter: boolean }>();
   const addButton = useRef<HTMLButtonElement>(null);
-  const currentTab = useRef<HTMLButtonElement>(null);
-  const editorOpener = useRef<string | undefined>(undefined);
-  const dialogOpener = useRef<HTMLButtonElement>(null);
+  const activeTab = useRef<HTMLButtonElement>(null);
+  const editorOpener = useRef("");
   const restoreFocus = useRef(false);
-  const afterMove = useRef<"tab" | HTMLButtonElement | null>(null);
-  const active = items.filter(item => !item.archived);
-  const rows = archive ? items.filter(item => item.archived) : active;
+
+  const pageSize = twoColumns ? 4 : 3;
+  const search = normalize(query);
+  const rows = items.filter(item => matches(item, mode) && (!category || category === item.category) &&
+    (!search || normalize([item.title, item.category, item.sku, ...item.variants.flatMap(variant => [variant.color, variant.size])]
+      .join(" ")).includes(search)));
+  if (sort) rows.sort((a, b) => sort === "asc" ? a.priceKopecks - b.priceKopecks : b.priceKopecks - a.priceKopecks);
+
+  const lastPage = Math.max(0, Math.ceil(rows.length / pageSize) - 1);
+  const currentPage = Math.min(page, lastPage);
+  const start = currentPage * pageSize;
+  const shown = rows.slice(start, start + pageSize);
+  const selected = shown.find(item => item.id === selectedId) ?? shown[0];
+  const mobileItem = items.find(item => item.id === mobileId);
+  const overlayItem = overlay && "id" in overlay ? items.find(item => item.id === overlay.id) : undefined;
+  const focusFilter = focusRequest && (focusRequest.toFilter || !shown.some(item => item.id === focusRequest.itemId));
+
+  const resetFilters = () => { setCategory(""); setSort(""); setPage(0); };
+
+  useEffect(() => {
+    resetFilters();
+    setSelectedId("");
+    setSuccess("");
+  }, [resetKey]);
+
+  useEffect(() => { setPage(0); }, [query]);
+
+  useEffect(() => {
+    if (!selection) return;
+    const index = items.filter(item => matches(item, mode)).findIndex(item => item.id === selection.id);
+    if (index < 0) return;
+    resetFilters();
+    setPage(Math.floor(index / (window.matchMedia(twoColumnCards).matches ? 4 : 3)));
+    setSelectedId(selection.id);
+    if (window.matchMedia(compactDetail).matches) setMobileId(selection.id);
+    // Each selection is a request dispatched after the parent resets search and mode.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selection]);
+
+  useEffect(() => {
+    const media = window.matchMedia(compactDetail);
+    const cards = window.matchMedia(twoColumnCards);
+    const closeOnResize = () => { if (!media.matches) setMobileId(""); };
+    const updateColumns = () => setTwoColumns(cards.matches);
+    updateColumns();
+    media.addEventListener("change", closeOnResize);
+    cards.addEventListener("change", updateColumns);
+    return () => {
+      media.removeEventListener("change", closeOnResize);
+      cards.removeEventListener("change", updateColumns);
+    };
+  }, []);
 
   useEffect(() => {
     if (busy || editor !== undefined || !restoreFocus.current) return;
     restoreFocus.current = false;
     const opener = editorOpener.current ? document.getElementById(editorOpener.current) : null;
-    const button = opener ?? addButton.current;
-    button?.focus();
+    (opener ?? addButton.current)?.focus();
   }, [busy, editor]);
 
   useEffect(() => {
-    if (busy || pendingItem || !afterMove.current) return;
-    const button = afterMove.current === "tab" ? currentTab.current : afterMove.current;
-    afterMove.current = null;
-    button?.focus();
-  }, [busy, pendingItem]);
+    if (busy || !focusRequest) return;
+    if (focusFilter && mobileId) {
+      setMobileId("");
+      return;
+    }
+    if (focusFilter) activeTab.current?.focus();
+    setFocusRequest(undefined);
+  }, [busy, focusFilter, focusRequest, mobileId]);
 
-  function open(item: Listing | null) {
+  function openEditor(item: Listing | null) {
     clearError();
     setSuccess("");
-    editorOpener.current = item ? `edit-listing-${item.id}` : undefined;
+    setOverlay(undefined);
+    setMobileId("");
+    editorOpener.current = item ? `select-listing-${item.id}` : "";
     setEditor(item);
+    onEditing(true);
   }
 
   function closeEditor() {
     clearError();
     restoreFocus.current = true;
     setEditor(undefined);
-  }
-
-  function switchList(next: boolean) {
-    clearError();
-    setSuccess("");
-    setArchive(next);
+    onEditing(false);
   }
 
   async function save(form: FormData) {
     if (await send("save", form, editor?.id)) {
-      setArchive(false);
+      if (!editor) {
+        setMode("all");
+        setQuery("");
+        resetFilters();
+      }
       setSuccess(editor ? "Изменения сохранены." : "Товар добавлен.");
       closeEditor();
     }
   }
 
-  async function move(item: Listing, trigger: HTMLButtonElement) {
-    setPendingItem(item.id);
-    setSuccess("");
-    const moved = await send("archive", undefined, item.id, !archive);
-    if (moved) {
-      setSuccess(archive ? "Товар возвращён в каталог." : "Товар перенесён в архив.");
-    }
-    afterMove.current = moved ? "tab" : trigger;
-    setPendingItem(undefined);
-  }
-
-  async function remove() {
-    if (!target) return;
-    setPendingItem(target.id);
-    if (await send("delete", undefined, target.id)) {
-      setSuccess("Товар удалён.");
-      setTarget(undefined);
-    }
-    setPendingItem(undefined);
-  }
-
-  function askToRemove(item: Listing, trigger: HTMLButtonElement) {
+  function switchMode(nextMode: Mode) {
     clearError();
     setSuccess("");
-    dialogOpener.current = trigger;
-    setTarget(item);
+    resetFilters();
+    setMode(nextMode);
+  }
+
+  function selectProduct(item: Listing) {
+    clearError();
+    setSuccess("");
+    setSelectedId(item.id);
+    if (window.matchMedia(compactDetail).matches) setMobileId(item.id);
+  }
+
+  function openOverlay(next: Overlay) {
+    clearError();
+    setSuccess("");
+    setOverlay(next);
+  }
+
+  function closeOverlay() {
+    if (busy) return;
+    clearError();
+    setOverlay(overlay?.type === "delete" ? { type: "actions", id: overlay.id } : undefined);
+  }
+
+  function applyFilters(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const order = form.get("sort");
+    setSort(order === "asc" || order === "desc" ? order : "");
+    setCategory(String(form.get("category") ?? ""));
+    setSelectedId("");
+    setPage(0);
+    closeOverlay();
+  }
+
+  async function update(item: Listing, action: ItemAction) {
+    if (busy) return;
+    setSuccess("");
+    const inStock = item.variants.some(variant => variant.inStock);
+    const next = {
+      archive: !item.archived,
+      delete: false,
+      draft: !item.draft,
+      stock: !inStock,
+      duplicate: false,
+    }[action];
+
+    if (!await send(action, undefined, item.id, next)) return;
+
+    const messages = {
+      archive: next ? "Товар перенесён в архив." : "Товар возвращён в каталог.",
+      delete: "Товар удалён.",
+      draft: next ? "Товар перенесён в черновики." : published ? "Товар виден на витрине." : "Товар готов к публикации.",
+      stock: next ? "Все варианты отмечены в наличии." : "Все варианты отмечены как отсутствующие.",
+      duplicate: "Копия сохранена в черновиках.",
+    };
+    setSuccess(messages[action]);
+    setOverlay(undefined);
+    setFocusRequest({ itemId: item.id, toFilter: action === "duplicate" || action === "delete" });
+    if (action === "duplicate") {
+      setSelectedId("");
+      resetFilters();
+      setQuery("");
+      setMode("draft");
+    }
+  }
+
+  function renderDetail(item: Listing, mobile = false) {
+    return <ProductDetailBody item={item} published={published} busy={busy} error={mobile && !overlay ? error : undefined}
+      edit={() => openEditor(item)}
+      zoom={() => openOverlay({ type: "zoom", id: item.id })}
+      toggleDraft={() => void update(item, "draft")}
+      duplicate={() => void update(item, "duplicate")}
+      restore={() => void update(item, "archive")} />;
   }
 
   if (editor !== undefined) {
     const currentCategory = editor ? items.find(item => item.id === editor.id)?.category : undefined;
-    return <ProductEditor item={editor} currentCategory={currentCategory} categories={categories} busy={busy} error={error}
-      cancel={closeEditor} save={save} />;
+    return <ProductEditor item={editor} currentCategory={currentCategory} categories={categories}
+      busy={busy} error={error} cancel={closeEditor} save={save} />;
   }
 
-  return <section className={styles.inventory} aria-label="Список товаров">
-    <div className={styles.toolbar}>
-      <div className={styles.views} role="group" aria-label="Показать товары">
-        <button ref={archive ? undefined : currentTab} type="button" className="option" aria-pressed={!archive}
-          onClick={() => switchList(false)} disabled={busy}>
-          {!archive && <Icon name="check" size={18} />} Каталог · {active.length}
-        </button>
-        <button ref={archive ? currentTab : undefined} type="button" className="option" aria-pressed={archive}
-          onClick={() => switchList(true)} disabled={busy}>
-          {archive && <Icon name="check" size={18} />} Архив · {items.length - active.length}
-        </button>
-      </div>
-      <button ref={addButton} type="button" className="primary-button" disabled={busy} onClick={() => open(null)}>
-        <Icon name="plus" /> Добавить товар
-      </button>
-    </div>
+  const modes: [Mode, string][] = [["all", "Все"], ["live", published ? "На витрине" : "Готовы"], ["draft", "Черновики"]];
+  if (mode === "out") modes.push(["out", "Нет в наличии"]);
+  if (mode === "stock") modes.push(["stock", "В наличии"]);
+  modes.push(["archive", "Архив"]);
 
-    <Feedback error={target ? undefined : error} success={success} />
-
-    {rows.length ? <ul className={styles.rows}>
-      {rows.map(item => {
-        const inStock = item.variants.some(variant => variant.inStock);
-        const moving = pendingItem === item.id && !target;
-        return <li key={item.id} className={styles.row}>
-          <div className={styles.rowInfo}>
-            <ProductPhoto product={item} className={styles.thumbnail} decorative />
-            <div className={styles.rowCopy}>
-              <h2 id={`listing-${item.id}`}>{item.title}</h2>
-              <p>{item.category}</p>
-              <strong className={styles.price}>{formatRubles(item.priceKopecks)}</strong>
-              <div className={styles.statuses}>
-                <span data-live={published && !item.draft && !item.archived}>
-                  {item.draft ? "Черновик" : item.archived ? "В архиве" : published ? "На витрине" : "Готов к публикации"}
-                </span>
-                <span data-stock={inStock}>{inStock ? "В наличии" : "Нет в наличии"}</span>
-              </div>
-            </div>
+  return <div className={styles.layout}>
+    <div className={styles.center}>
+      {hero}
+      <section id="seller-products" className={styles.catalog} aria-labelledby="seller-products-title">
+        <div className={styles.toolbar}>
+          <h2 id="seller-products-title">Товары</h2>
+          <div className={styles.filters} role="group" aria-label="Показать товары">
+            {modes.map(([value, label]) => <button key={value} ref={mode === value ? activeTab : undefined} type="button"
+              aria-pressed={mode === value} onClick={() => switchMode(value)} disabled={busy}>
+              {label}
+            </button>)}
           </div>
-          <div className={styles.rowActions}>
-            {!archive && <button type="button" className="secondary-button" disabled={busy} id={`edit-listing-${item.id}`}
-              aria-describedby={`listing-${item.id}`} onClick={() => open(item)}>
-              Изменить
-            </button>}
-            <button type="button" className="option" disabled={busy} aria-busy={moving} aria-describedby={`listing-${item.id}`}
-              onClick={event => void move(item, event.currentTarget)}>
-              {moving ? archive ? "Возвращаем…" : "Переносим…" : archive ? "Вернуть в каталог" : "В архив"}
+          <div className={styles.toolbarActions}>
+            <button type="button" className={styles.icon} onClick={() => openOverlay({ type: "filters" })} disabled={busy}
+              aria-label="Фильтры и сортировка" title="Фильтры и сортировка" aria-haspopup="dialog">
+              <Icon name="filter" size={18} />
             </button>
-            {archive && <button type="button" className={`option ${styles.danger}`} disabled={busy}
-              aria-describedby={`listing-${item.id}`} onClick={event => askToRemove(item, event.currentTarget)}>
-              <Icon name="trash" size={18} /> Удалить
-            </button>}
+            <button ref={addButton} type="button" className={styles.primary} onClick={() => openEditor(null)} disabled={busy}>
+              <Icon name="plus" size={18} /> Добавить товар
+            </button>
           </div>
-        </li>;
-      })}
-    </ul> : <div className={styles.empty}>
-      <Icon name="products" size={28} />
-      <h2>{archive ? "Архив пуст" : items.length ? "Все товары в архиве" : "В каталоге пока нет товаров"}</h2>
-      <p>{archive ? "Здесь будут товары, которые вы уберёте из каталога."
-        : items.length ? "Добавьте новый товар или верните товар из архива."
-        : "Добавьте фото, цену и варианты первого товара."}</p>
-    </div>}
+        </div>
 
-    {target && <DeleteDialog item={target} busy={busy} error={error} remove={remove} opener={dialogOpener.current}
-      cancel={() => { clearError(); setTarget(undefined); }} restoreTo={currentTab} />}
-  </section>;
-}
-
-function DeleteDialog({ item, busy, error, remove, cancel, opener, restoreTo }: {
-  item: Listing;
-  busy: boolean;
-  error?: string;
-  remove: () => Promise<void>;
-  cancel: () => void;
-  opener: HTMLButtonElement | null;
-  restoreTo: { current: HTMLButtonElement | null };
-}) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  const cancelButton = useRef<HTMLButtonElement>(null);
-
-  useEffect(() => {
-    const element = dialog.current;
-    if (!element) return;
-    element.showModal();
-    cancelButton.current?.focus();
-    return () => {
-      element.close();
-      if (opener?.isConnected) opener.focus();
-      else restoreTo.current?.focus();
-    };
-  }, [opener, restoreTo]);
-
-  useEffect(() => {
-    if (error && !busy) cancelButton.current?.focus();
-  }, [busy, error]);
-
-  return <dialog ref={dialog} className={styles.dialog} aria-labelledby="delete-product-title"
-    aria-describedby="delete-product-details" onCancel={event => { event.preventDefault(); if (!busy) cancel(); }}>
-    <div className={styles.dialogBody}>
-      <h2 id="delete-product-title">Удалить товар?</h2>
-      <p id="delete-product-details">Товар «{item.title}» и его фотографии будут удалены навсегда.</p>
-      <Feedback error={error} />
-      <div className={styles.formActions}>
-        <button ref={cancelButton} type="button" className="secondary-button" disabled={busy} onClick={cancel}>Отмена</button>
-        <button type="button" className={`option ${styles.danger}`} aria-busy={busy} disabled={busy} onClick={() => void remove()}>
-          <Icon name="trash" size={18} /> {busy ? "Удаляем…" : "Удалить навсегда"}
-        </button>
-      </div>
+        <Feedback error={overlay || mobileItem ? undefined : error} success={success} />
+        {shown.length > 0 ? <ul className={styles.cards}>
+          {shown.map(item => <li key={item.id}>
+            <button className={styles.card} type="button" id={`select-listing-${item.id}`} aria-pressed={item.id === selected?.id}
+              onClick={() => selectProduct(item)} disabled={busy}>
+              <span className={styles.cardTop}>
+                <span className={styles.state} data-live={published && !item.draft && !item.archived}>
+                  <span className={styles.dot} /> {listingStatus(item, published)}
+                </span>
+                <span className={styles.cardIndicator}><Icon name={item.id === selected?.id ? "check" : "arrow"} size={15} /></span>
+              </span>
+              <ProductPhoto product={item} className={styles.photo} as="span" decorative />
+              <span className={styles.cardName}>{item.title}</span>
+              <span className={styles.cardBottom}>
+                <strong>{formatCompactRubles(item.priceKopecks)}</strong><small>{item.category}</small>
+              </span>
+            </button>
+          </li>)}
+        </ul> : <div className={styles.empty}>
+          <Icon name={mode === "archive" ? "archive" : "products"} size={28} />
+          <p>{!items.length ? "Добавьте первый товар" : search || category ? "Ничего не найдено"
+            : mode === "archive" ? "Архив пуст" : "В этом списке пока нет товаров"}</p>
+        </div>}
+        <div className={styles.pagination}>
+          <p role="status">{rows.length > 0 && `${start + 1}–${start + shown.length} из ${rows.length}`}{category && ` · ${category}`}</p>
+          <div className={styles.paginationActions}>
+            {(category || search || sort) && <button className={styles.softButton} type="button" onClick={() => {
+              setQuery("");
+              resetFilters();
+            }}>Сбросить</button>}
+            {lastPage > 0 && <>
+              <button className={styles.icon} type="button" aria-label="Предыдущая страница" disabled={currentPage === 0 || busy}
+                onClick={() => setPage(currentPage - 1)}><Icon name="left" size={16} /></button>
+              <button className={styles.icon} type="button" aria-label="Следующая страница" disabled={currentPage === lastPage || busy}
+                onClick={() => setPage(currentPage + 1)}><Icon name="right" size={16} /></button>
+            </>}
+          </div>
+        </div>
+      </section>
     </div>
-  </dialog>;
+
+    <aside className={styles.detail} aria-labelledby="seller-product-detail">
+      <div className={styles.detailTop}>
+        <h2 id="seller-product-detail">Карточка товара</h2>
+        {selected && <button className={styles.icon} type="button" aria-label="Действия с товаром" title="Действия с товаром"
+          aria-haspopup="dialog" disabled={busy} onClick={() => openOverlay({ type: "actions", id: selected.id })}>
+          <Icon name="dots" size={18} />
+        </button>}
+      </div>
+      {selected ? renderDetail(selected) : <p className={styles.sku}>Выберите товар в каталоге</p>}
+    </aside>
+
+    {mobileItem && <CatalogDialog title="Карточка товара" className={styles.sheet} close={() => {
+      if (!busy) { clearError(); setMobileId(""); }
+    }} actions={<button className={styles.icon} type="button" aria-label="Действия с товаром" title="Действия с товаром"
+          aria-haspopup="dialog" disabled={busy} onClick={() => openOverlay({ type: "actions", id: mobileItem.id })}>
+          <Icon name="dots" size={18} />
+        </button>}>
+      {renderDetail(mobileItem, true)}
+      <Feedback success={success} />
+    </CatalogDialog>}
+
+    {overlay?.type === "filters" && <CatalogDialog title="Фильтры и сортировка" close={closeOverlay}>
+      <form className={styles.filterForm} onSubmit={applyFilters}>
+        <label>Категория
+          <select className="control" name="category" defaultValue={category}>
+            <option value="">Все категории</option>
+            {categories.map(value => <option key={value}>{value}</option>)}
+          </select>
+        </label>
+        <label>Порядок товаров
+          <select className="control" name="sort" defaultValue={sort}>
+            <option value="">Сначала новые</option><option value="asc">Сначала дешевле</option><option value="desc">Сначала дороже</option>
+          </select>
+        </label>
+        <button className={styles.primary} type="submit">Применить</button>
+      </form>
+    </CatalogDialog>}
+
+    {overlay?.type === "zoom" && overlayItem && <CatalogDialog title={overlayItem.title} close={closeOverlay} className={styles.zoom}>
+      {[overlayItem.image, ...(overlayItem.gallery ?? [])].filter(Boolean).map((image, index) =>
+        <ProductPhoto key={image} product={{ ...overlayItem, image, title: `${overlayItem.title} · фото ${index + 1}` }}
+          className={`${styles.photo} ${styles.zoomPhoto}`} />)}
+    </CatalogDialog>}
+
+    {(overlay?.type === "actions" || overlay?.type === "delete") && overlayItem
+      && <CatalogDialog title={overlayItem.title} close={closeOverlay}>
+      <div className={styles.menu}>
+        {!overlayItem.archived && <button type="button" disabled={busy} onClick={() => openEditor(overlayItem)}>
+          <Icon name="edit" size={18} /> Редактировать
+        </button>}
+        <button type="button" aria-disabled={busy} onClick={() => void update(overlayItem, "duplicate")}>
+          <Icon name="copy" size={18} /> Создать копию
+        </button>
+        {!overlayItem.archived && <button type="button" aria-disabled={busy} onClick={() => void update(overlayItem, "stock")}>
+          <Icon name="products" size={18} />
+          {overlayItem.variants.some(variant => variant.inStock) ? "Отметить все варианты как отсутствующие" : "Вернуть все варианты в наличие"}
+        </button>}
+        <button type="button" aria-disabled={busy} onClick={() => void update(overlayItem, "archive")}>
+          <Icon name="archive" size={18} /> {overlayItem.archived ? "Вернуть в каталог" : "Переместить в архив"}
+        </button>
+        {overlayItem.archived && <button type="button" disabled={busy} className={styles.danger}
+          onClick={() => openOverlay({ type: "delete", id: overlayItem.id })}>
+          <Icon name="trash" size={18} /> Удалить
+        </button>}
+      </div>
+      <Feedback error={overlay.type === "actions" ? error : undefined} />
+    </CatalogDialog>}
+
+    {overlay?.type === "delete" && overlayItem && <CatalogDialog title="Удалить товар?" close={closeOverlay}>
+      <p>Товар «{overlayItem.title}» и его фотографии будут удалены навсегда.</p>
+      <Feedback error={error} />
+      <div className={styles.detailActions}>
+        <button className={styles.softButton} type="button" disabled={busy} onClick={closeOverlay}>Отмена</button>
+        <button className={`${styles.softButton} ${styles.danger}`} type="button" aria-disabled={busy} aria-busy={busy}
+          onClick={() => void update(overlayItem, "delete")}>{busy ? "Удаляем…" : "Удалить навсегда"}</button>
+      </div>
+    </CatalogDialog>}
+  </div>;
 }

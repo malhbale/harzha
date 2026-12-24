@@ -1,4 +1,18 @@
 const paths = {
+  shop: "M3 10l2-7h14l2 7M4 14v7h16v-7M3 10a3 3 0 0 0 6 0 3 3 0 0 0 6 0 3 3 0 0 0 6 0M9 10l1-7m5 7-1-7M9 21v-6h6v6",
+  layers: "M12 3 2 8l10 5 10-5zM2 12l10 5 10-5M2 16l10 5 10-5",
+  archive: "M3 3h18v5H3zM5 8v12h14V8m-10 4h6",
+  dots: "M5 12h.2M12 12h.2M19 12h.2",
+  zoom: "M4 10V4h6m4 0h6v6m0 4v6h-6m-4 0H4v-6",
+  edit: "M15 5l4 4M3 21l5-1L21 7a2.8 2.8 0 0 0-4-4L4 16z",
+  alert: "M10.3 4a2 2 0 0 1 3.4 0l8 14a2 2 0 0 1-1.7 3H4a2 2 0 0 1-1.7-3zM12 10v4m0 3v.2",
+  file: "M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9zM14 3v6h6M8 13h8m-8 4h5",
+  filter: "M3 7h3m5 0h10M3 17h10m5 0h3M11 7a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0Zm7 10a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0Z",
+  help: "M22 12A10 10 0 1 1 2 12a10 10 0 0 1 20 0ZM9 9a3 3 0 1 1 5 2.3c-1.5 1-2 1.3-2 2.7m0 3v.1",
+  bell: "M5 10a7 7 0 0 1 14 0v3l2 4H3l2-4zM10 20q2 3 4 0M12 2v1",
+  gear: "M10 2h4l.7 2.6 2 .9 2.3-1.2 2 3.4-1.8 2 .2 2.3 2.3 1.3-1.4 4-2.7-.1-1.7 1.6-.4 2.5h-7l-.4-2.5-1.7-1.6-2.7.1-1.4-4L4.6 12l.2-2.3-1.8-2 2-3.4 2.3 1.2 2-.9zM15.5 12a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0Z",
+  down: "m6 9 6 6 6-6",
+  external: "M13 4h7v7m0-7L10 14M9 5H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4",
   home: "M3 10 12 3l9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z",
   sun: "M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0ZM12 2v2m0 16v2M2 12h2m16 0h2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42",
   moon: "M21 13A9 9 0 1 1 11 3a7.5 7.5 0 0 0 10 10Z",
@@ -28,7 +42,7 @@ const paths = {
 };
 export function Icon({ name, filled = false, size = 21 }: { name: keyof typeof paths; filled?: boolean; size?: number }) {
   return <svg width={size} height={size} viewBox="0 0 24 24" fill={filled ? "currentColor" : "none"} stroke="currentColor"
-    strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    strokeWidth={name === "dots" ? 3.4 : 1.7} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
     <path d={paths[name]} />
   </svg>;
 }

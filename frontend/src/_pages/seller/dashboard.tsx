@@ -1,20 +1,21 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { Listing } from "@/entities/seller";
 import type { Appearance, ShopSettings } from "@/shared/model/appearance";
 import { Feedback } from "@/shared/ui/feedback";
 import { Icon } from "@/shared/ui/icon";
 import { ThemeToggle } from "@/shared/ui/theme-toggle";
-import { defaultCover, ShopLogo } from "@/widgets/storefront";
+import { ShopLogo } from "@/widgets/storefront";
 import { logout } from "./actions";
 import { Categories } from "./categories";
 import { Designer } from "./designer";
 import { Inventory } from "./inventory";
 import { Settings } from "./settings";
-import styles from "./dashboard.module.css";
+import { matches, metrics, type Mode } from "./metrics";
+import { DashboardDialog, WidgetForm, useWidgets, type Panel } from "./dashboard-dialog";
+import styles from "./overview.module.css";
 
 type Catalog = {
   items: Listing[];
@@ -23,14 +24,15 @@ type Catalog = {
   categories: string[];
   settings: ShopSettings;
 };
-type Action = "publish" | "archive" | "delete" | "save" | "appearance" | "category" | "settings";
+type Action = "draft" | "stock" | "duplicate" | "publish" | "archive" | "delete" | "save" | "appearance" | "category" | "settings";
 export type Send = (action: Action, form?: FormData, id?: string, on?: boolean) => Promise<boolean>;
 
 const sections = {
   overview: { title: "Обзор", icon: "home" },
   inventory: { title: "Товары", icon: "products" },
   categories: { title: "Категории", icon: "category" },
-  design: { title: "Конструктор", mobileTitle: "Дизайн", icon: "design" },
+  design: { title: "Конструктор витрины", icon: "shop" },
+  archive: { title: "Архив", icon: "archive" },
   settings: { title: "Настройки", icon: "settings" },
 } as const;
 type Section = keyof typeof sections;
@@ -38,28 +40,55 @@ type Section = keyof typeof sections;
 export function Dashboard({ owner, initial }: { owner: string; initial: Catalog }) {
   const [{ items, published, appearance, categories, settings }, setCatalog] = useState(initial);
   const [section, setSection] = useState<Section>("overview");
-  const [visited, setVisited] = useState<Section[]>(["overview"]);
+  const [visited, setVisited] = useState<Section[]>([]);
+  const [panel, setPanel] = useState<Panel>();
+  const [editing, setEditing] = useState(false);
+  const [query, setQuery] = useState("");
+  const [mode, setMode] = useState<Mode>("all");
+  const [selection, setSelection] = useState<{ id: string }>();
+  const [resetKey, setResetKey] = useState(0);
+  const [widgets, setWidgets] = useWidgets(owner);
+  const search = useRef<HTMLInputElement>(null);
   const [pending, setPending] = useState<Action>();
   const [failure, setFailure] = useState<{ action: Action; message: string }>();
   const [publication, setPublication] = useState("");
   const [copy, setCopy] = useState<{ message: string; error?: boolean }>();
   const [dirty, setDirty] = useState(false);
   const running = useRef(false);
-  const heading = useRef<HTMLHeadingElement>(null);
+  const workspace = useRef<HTMLElement>(null);
   const lastSection = useRef(section);
   const router = useRouter();
-  const active = items.filter(item => !item.archived && !item.draft);
-  const drafts = items.filter(item => !item.archived && item.draft).length;
-  const archived = items.length - active.length - drafts;
+  const active = items.filter(item => matches(item, "live"));
+  const alerts = items.filter(item => matches(item, "out"));
+  const listing = section === "overview" || section === "inventory" || section === "archive";
   const busy = pending !== undefined;
   const path = "/" + owner;
 
   useEffect(() => {
     if (lastSection.current === section) return;
     lastSection.current = section;
-    heading.current?.focus({ preventScroll: true });
+    if (document.activeElement !== search.current && !document.querySelector("dialog[open]")) {
+      workspace.current?.focus({ preventScroll: true });
+    }
     window.scrollTo(0, 0);
   }, [section]);
+
+  useEffect(() => {
+    function shortcut(event: KeyboardEvent) {
+      if (!(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== "k" ||
+          document.querySelector("dialog[open]") || search.current?.disabled) return;
+      event.preventDefault();
+      search.current?.focus();
+    }
+    window.addEventListener("keydown", shortcut);
+    return () => window.removeEventListener("keydown", shortcut);
+  }, []);
+
+  useEffect(() => {
+    if (!copy && !publication) return;
+    const timeout = window.setTimeout(() => { setCopy(undefined); setPublication(""); }, 3500);
+    return () => window.clearTimeout(timeout);
+  }, [copy, publication]);
 
   const send: Send = async (action, form = new FormData(), id = "", on = false) => {
     if (running.current) return false;
@@ -89,6 +118,14 @@ export function Dashboard({ owner, initial }: { owner: string; initial: Catalog 
   };
 
   function show(next: Section) {
+    setPanel(undefined);
+    if (next === "overview" || next === "inventory" || next === "archive") {
+      setQuery("");
+      setMode(next === "archive" ? "archive" : "all");
+      setResetKey(key => key + 1);
+      setSelection(undefined);
+      if (next === section) window.scrollTo(0, 0);
+    }
     if (next === section) return;
     setPublication("");
     setCopy(undefined);
@@ -108,6 +145,7 @@ export function Dashboard({ owner, initial }: { owner: string; initial: Catalog 
       return;
     }
     if (await send("publish", undefined, "", !published)) {
+      setPanel(undefined);
       setPublication(published ? "Витрина скрыта." : "Витрина опубликована.");
     }
   }
@@ -124,105 +162,159 @@ export function Dashboard({ owner, initial }: { owner: string; initial: Catalog 
   const clearError = () => setFailure(undefined);
   const errorFor = (...actions: Action[]) => failure && actions.includes(failure.action) ? failure.message : undefined;
 
-  return <div className={styles.dashboard}>
-    <aside className={styles.sidebar}>
-      <Link href="/" className="harzha-logo">harzha<span>.</span></Link>
-      <ThemeToggle />
-      <div className={styles.account}>
-        <div className={styles.avatar} aria-hidden="true"><ShopLogo name={owner} src={appearance.logo} /></div>
-        <div>
-          <strong>{owner}</strong>
-          <span className={styles.status} data-live={published}>{published ? "Витрина открыта" : "Витрина скрыта"}</span>
-        </div>
-      </div>
-      <nav className={styles.nav} aria-label="Разделы кабинета">
-        {(Object.keys(sections) as Section[]).map(key => {
-          const item = sections[key];
-          return <button key={key} type="button" aria-current={section === key ? "page" : undefined}
-            disabled={busy} onClick={() => show(key)}>
-            <Icon name={item.icon} size={20} />
-            {"mobileTitle" in item
-              ? <><span className={styles.desktopLabel}>{item.title}</span><span className={styles.mobileLabel}>{item.mobileTitle}</span></>
-              : <span>{item.title}</span>}
-            {key === "design" && dirty && <span className={styles.unsaved} title="Есть несохранённые изменения">
-              <span className="sr-only">Есть несохранённые изменения</span>
-            </span>}
-          </button>;
-        })}
-      </nav>
-      <form className={styles.logout} action={logout}>
-        <button className="icon-button" disabled={busy} aria-label="Выйти из кабинета" title="Выйти из кабинета">
-          <Icon name="logout" size={20} /><span>Выйти</span>
+  const publicationAction = published ? "Скрыть витрину" : "Опубликовать витрину";
+  const metricLabel = (key: Mode) => key === "live" && !published ? "Готовы" : metrics[key].title;
+
+  function filter(key: Mode) {
+    setMode(key);
+    setQuery("");
+    setResetKey(value => value + 1);
+    requestAnimationFrame(() => document.getElementById("seller-products")?.scrollIntoView({ block: "nearest" }));
+  }
+
+  const hero = <section className={styles.hero} aria-label="Обзор магазина">
+    <div className={styles.heroCopy}>
+      <h1>Обзор магазина</h1>
+      <div className={styles.tagline}>
+        <span className={styles.status} data-live={published}>{published ? "Витрина открыта" : "Витрина скрыта"}</span>
+        <span>·</span>
+        <button type="button" onClick={copyLink} title="Скопировать адрес" aria-label={`Скопировать адрес витрины ${path}`}>
+          <span>{path}</span><Icon name="copy" size={15} />
         </button>
-      </form>
-    </aside>
-    <main className={styles.workspace}>
-      <header className={styles.heading}>
-        <h1 ref={heading} tabIndex={-1}>{sections[section].title}</h1>
-      </header>
-      <div hidden={section !== "overview"} className={styles.overview}>
-        <section className={styles.hero} aria-labelledby="publication-title">
-          <div className={styles.heroBody}>
-            <p className={styles.status} data-live={published}>
-              {published ? "Доступна покупателям" : "Скрыта от покупателей"}
-            </p>
-            <h2 id="publication-title">Витрина магазина</h2>
-            <p className={styles.shopAddress}>{path}</p>
-            <div className={styles.actions}>
-              {published ? <>
-                <a className="primary-button" href={path} target="_blank" rel="noopener">
-                  Открыть витрину <Icon name="expand" size={18} />
-                </a>
-                <button className="secondary-button" type="button" onClick={copyLink}>
-                  <Icon name="copy" size={18} /> Скопировать ссылку
-                </button>
-                <button className={styles.textButton} type="button" disabled={busy} aria-busy={pending === "publish"}
-                  onClick={() => void publish()}>
-                  {pending === "publish" ? "Скрываем…" : "Скрыть витрину"}
-                </button>
-              </> : <button className="primary-button" type="button" disabled={busy} aria-busy={pending === "publish"}
-                onClick={() => void publish()}>
-                {pending === "publish" ? "Публикуем…" : "Опубликовать витрину"}
-              </button>}
-            </div>
-            <Feedback error={errorFor("publish") || (copy?.error ? copy.message : undefined)}
-              success={copy?.message || publication} />
-          </div>
-          <img className={styles.heroImage} src={appearance.cover ?? defaultCover} alt="" />
-        </section>
-        <section className={styles.catalogCard} aria-labelledby="catalog-title">
-          <div className={styles.catalogHeading}>
-            <div>
-              <h2 id="catalog-title">Каталог</h2>
-              {!items.length && <p>Добавьте первый товар, чтобы открыть витрину.</p>}
-            </div>
-            <button type="button" className="secondary-button" onClick={() => show("inventory")}>
-              Перейти к товарам <Icon name="right" size={18} />
-            </button>
-          </div>
-          <dl className={styles.metrics}>
-            <div><dt>Готовы к показу</dt><dd>{active.length}</dd></div>
-            <div><dt>Черновики</dt><dd>{drafts}</dd></div>
-            <div><dt>В архиве</dt><dd>{archived}</dd></div>
-          </dl>
-        </section>
       </div>
-      {visited.includes("inventory") && <div hidden={section !== "inventory"}>
-        <Inventory items={items} categories={categories} published={published} error={errorFor("save", "archive", "delete")}
-          busy={busy} send={send} clearError={clearError} />
-      </div>}
-      {visited.includes("categories") && <div hidden={section !== "categories"}>
-        <Categories categories={categories} items={items} send={send} busy={busy} saving={pending === "category"}
-          error={errorFor("category")} clearError={clearError} />
-      </div>}
-      {visited.includes("design") && <div hidden={section !== "design"}>
-        <Designer owner={owner} products={active} saved={appearance} settings={settings} send={send} busy={busy}
-          saving={pending === "appearance"} error={errorFor("appearance")} setDirty={setDirty} clearError={clearError} />
-      </div>}
-      {visited.includes("settings") && <div hidden={section !== "settings"}>
-        <Settings saved={settings} send={send} busy={busy} saving={pending === "settings"}
-          error={errorFor("settings")} clearError={clearError} />
-      </div>}
-    </main>
+      <div className={styles.stats}>
+        {widgets.map(key => <button key={key} type="button" className={styles.stat} disabled={busy} onClick={() => filter(key)}>
+          <span className={styles.row}><span className={styles.round}><Icon name={metrics[key].icon} size={17} /></span>
+            <Icon name="arrow" size={16} /></span>
+          <span className={styles.count}><strong>{items.filter(item => matches(item, key)).length}</strong>
+            <small>{metricLabel(key)}</small></span>
+        </button>)}
+      </div>
+    </div>
+    <div className={styles.scene}><img src="/seller-shop.webp" alt="" /></div>
+  </section>;
+
+  return <div className={styles.canvas}>
+    <div className={styles.dashboard}>
+      <header className={styles.top}>
+        <button type="button" className={styles.brand} aria-label="Harzha, обзор" disabled={busy || editing} onClick={() => show("overview")}>
+          <span className={styles.mark}><svg viewBox="0 0 24 24" width="26" height="26" stroke="currentColor"
+            strokeWidth="2.5" strokeLinecap="round" aria-hidden="true"><path d="M5 6v13m14-14v13M5 13l14-4M10 4v5m4 6v5" /></svg></span>
+          <span>harzha<b>.</b></span>
+        </button>
+        <label className={styles.search}>
+          <Icon name="search" size={20} />
+          <input ref={search} type="search" value={query} disabled={busy || editing} maxLength={100}
+            placeholder="Поиск по товарам" aria-label="Поиск по товарам" onChange={event => {
+              if (!listing) show("inventory");
+              setQuery(event.target.value);
+            }} />
+          <kbd>⌘ K</kbd>
+        </label>
+        <div className={styles.tools}>
+          {published
+            ? <a className={styles.open} href={path} target="_blank" rel="noopener" aria-label="Открыть витрину" title="Открыть витрину">
+              <Icon name="external" size={20} /><span>Открыть витрину</span>
+            </a>
+            : <button type="button" className={styles.open} disabled={busy} aria-label={publicationAction} title={publicationAction}
+              onClick={() => setPanel("publish")}><Icon name="shop" size={20} /><span>Опубликовать</span></button>}
+          <ThemeToggle />
+          <button type="button" className={styles.alert} data-badge={!!alerts.length} aria-label="Уведомления"
+            title="Уведомления" disabled={busy} onClick={() => setPanel("alerts")}><Icon name="bell" size={20} /></button>
+        </div>
+        <button type="button" className={styles.account} aria-label="Профиль магазина" title="Профиль магазина"
+          disabled={busy} onClick={() => setPanel("profile")}>
+          <span className={styles.avatar} aria-hidden="true"><ShopLogo name={owner} src={appearance.logo} /></span>
+          <span><b>{owner.replace(/[._]+/g, " ").trim() || owner}</b><small>@{owner}</small></span>
+          <Icon name="down" size={16} />
+        </button>
+      </header>
+      <div className={styles.layout}>
+        <nav className={styles.rail} aria-label="Разделы кабинета">
+          {(Object.keys(sections) as Section[]).filter(key => key !== "settings").map(key => {
+            const item = sections[key];
+            const selected = listing && editing ? key === "inventory" : section === key;
+            return <button key={key} type="button" aria-current={selected ? "page" : undefined}
+              aria-label={key === "design" && dirty ? "Конструктор витрины, есть несохранённые изменения" : item.title} disabled={busy || (editing && (key === "overview" || key === "archive"))}
+              onClick={() => show(key)}>
+              <Icon name={item.icon} />
+              {key === "design" && dirty && <span className={styles.unsaved}><span className="sr-only">Есть несохранённые изменения</span></span>}
+            </button>;
+          })}
+          <button type="button" disabled={busy} className={styles.help} aria-label="Подсказки" onClick={() => setPanel("help")}><Icon name="help" /></button>
+          <button type="button" disabled={busy} className={styles.config} aria-label="Виджеты обзора" onClick={() => setPanel("widgets")}><Icon name="gear" /></button>
+        </nav>
+        <main className={styles.workspace} ref={workspace} tabIndex={-1} aria-label={sections[section].title}>
+          {!panel && <Feedback error={errorFor("publish") || (copy?.error ? copy.message : undefined)} success={copy?.message || publication} />}
+          {(section !== "overview" || editing) && <h1 className={listing ? "sr-only" : styles.heading}>
+            {listing && editing ? "Товары" : sections[section].title}
+          </h1>}
+          <div className={styles.products} hidden={!listing}>
+            <Inventory items={items} categories={categories} published={published} error={errorFor("save", "archive", "delete", "draft", "stock", "duplicate")}
+              busy={busy} send={send} clearError={clearError} hero={section === "overview" ? hero : null}
+              query={query} setQuery={setQuery} mode={mode} setMode={next => {
+                if (section === "archive" && next !== "archive") setSection("inventory");
+                setMode(next);
+              }} selection={selection} onEditing={setEditing} resetKey={resetKey} />
+          </div>
+          {visited.includes("categories") && <div hidden={section !== "categories"}>
+            <Categories categories={categories} items={items} send={send} busy={busy} saving={pending === "category"}
+              error={errorFor("category")} clearError={clearError} />
+          </div>}
+          {visited.includes("design") && <div hidden={section !== "design"}>
+            <Designer owner={owner} products={active} saved={appearance} settings={settings} send={send} busy={busy}
+              saving={pending === "appearance"} error={errorFor("appearance")} setDirty={setDirty} clearError={clearError} />
+          </div>}
+          {visited.includes("settings") && <div hidden={section !== "settings"}>
+            <Settings saved={settings} send={send} busy={busy} saving={pending === "settings"}
+              error={errorFor("settings")} clearError={clearError} />
+          </div>}
+        </main>
+      </div>
+    </div>
+    {panel && <DashboardDialog panel={panel} owner={owner} close={() => setPanel(undefined)} busy={busy}>
+      {panel === "profile" && <>
+        <p>Instagram · @{owner}</p>
+        <a href="/">Главная Harzha</a>
+        <button onClick={() => show("settings")}><Icon name="settings" />Настройки магазина</button>
+        <button onClick={() => show("design")}><Icon name="shop" />Конструктор витрины</button>
+        <button onClick={() => setPanel("publish")}><Icon name="external" />{publicationAction}</button>
+        <button onClick={copyLink}><Icon name="copy" />Скопировать адрес</button>
+        <Feedback error={copy?.error ? copy.message : undefined} success={copy?.message} />
+        <button onClick={() => setPanel("widgets")}><Icon name="gear" />Виджеты обзора</button>
+        <button onClick={() => setPanel("help")}><Icon name="help" />Подсказки</button>
+        <form action={logout}><button type="submit" aria-label="Выйти из кабинета"><Icon name="logout" />Выйти из кабинета</button></form>
+      </>}
+      {panel === "publish" && <>
+        <p>{published ? "Покупатели перестанут видеть витрину и её товары."
+          : !active.length ? "Добавьте хотя бы один товар и включите «Показывать на витрине»."
+          : dirty ? "Сохраните или отмените изменения в конструкторе перед публикацией."
+          : "Покупателям станут доступны товары, отмеченные для показа на витрине."}</p>
+        <Feedback error={errorFor("publish")} />
+        {!published && (!active.length || dirty)
+          ? <button onClick={() => show(dirty ? "design" : "inventory")}>{dirty ? "Открыть конструктор" : "Перейти к товарам"}</button>
+          : <button className={styles.confirm} disabled={busy} aria-busy={busy} onClick={publish}>
+            {busy ? "Сохраняем…" : publicationAction}
+          </button>}
+      </>}
+      {panel === "alerts" && <>
+        {!alerts.length && <p>Пока нет уведомлений.</p>}
+        {editing && !!alerts.length && <p>Завершите редактирование, чтобы перейти к другому товару.</p>}
+        {alerts.map(item => <button key={item.id} disabled={editing} onClick={() => {
+          show("inventory");
+          setSelection({ id: item.id });
+        }}><Icon name="alert" />{item.title} · нет в наличии</button>)}
+      </>}
+      {panel === "help" && <>
+        <p>Добавьте товар, загрузите фото и укажите цену. Черновики видны только вам.</p>
+        <p>У готовых товаров включите «Показывать на витрине». Опубликуйте магазин через профиль и скопируйте ссылку для Instagram.</p>
+        <p>Нажмите на показатель в обзоре, чтобы отфильтровать товары. В уведомлениях собраны товары, которых нет в наличии.</p>
+      </>}
+      {panel === "widgets" && <WidgetForm chosen={widgets} label={metricLabel} apply={next => {
+        setWidgets(next);
+        if (!editing) show("overview");
+        else setPanel(undefined);
+      }} />}
+    </DashboardDialog>}
   </div>;
 }

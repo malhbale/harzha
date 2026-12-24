@@ -1,0 +1,130 @@
+"use client";
+
+import { useId, useLayoutEffect, useRef, type ReactNode } from "react";
+import { ProductPhoto } from "@/entities/product";
+import type { Listing } from "@/entities/seller";
+import { formatCompactRubles } from "@/shared/lib/money";
+import { Feedback } from "@/shared/ui/feedback";
+import { Icon } from "@/shared/ui/icon";
+import styles from "./products.module.css";
+
+export function CatalogDialog({ title, children, close, className, actions }: {
+  title: string;
+  children: ReactNode;
+  close: () => void;
+  className?: string;
+  actions?: ReactNode;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const closeButton = useRef<HTMLButtonElement>(null);
+  const titleId = useId();
+  useLayoutEffect(() => {
+    const element = dialog.current;
+    const opener = document.activeElement;
+    element?.showModal();
+    closeButton.current?.focus();
+    return () => {
+      element?.close();
+      if (opener instanceof HTMLElement) {
+        requestAnimationFrame(() => {
+          if (document.activeElement === document.body && opener.isConnected) opener.focus({ preventScroll: true });
+        });
+      }
+    };
+  }, []);
+
+  return <dialog ref={dialog} className={`${styles.dialog} ${className ?? ""}`} aria-labelledby={titleId}
+    onCancel={event => { event.preventDefault(); close(); }}>
+    <div className={styles.detailTop}>
+      <h2 id={titleId}>{title}</h2>
+      <div className={styles.dialogActions}>
+        {actions}
+        <button ref={closeButton} className={styles.icon} type="button" onClick={close} aria-label="Закрыть">
+          <Icon name="close" size={18} />
+        </button>
+      </div>
+    </div>
+    {children}
+  </dialog>;
+}
+
+export function listingStatus(item: Listing, published: boolean) {
+  if (item.archived) return "В архиве";
+  if (item.draft) return "Черновик";
+  return published ? "На витрине" : "Готов к публикации";
+}
+
+function variantLabel(color: string, size: string) {
+  if (size === "Единый") return color;
+  return color === "Основной" ? size : `${color} · ${size}`;
+}
+
+type ProductDetailProps = {
+  item: Listing;
+  published: boolean;
+  busy: boolean;
+  error?: string;
+  edit: () => void;
+  zoom: () => void;
+  toggleDraft: () => void;
+  duplicate: () => void;
+  restore: () => void;
+};
+
+export function ProductDetailBody({ item, published, busy, error, edit, zoom, toggleDraft, duplicate, restore }: ProductDetailProps) {
+  const inStock = item.variants.some(variant => variant.inStock);
+  const variantsTitle = useId();
+
+  return <>
+    <div className={styles.detailPhotoWrap}>
+      <ProductPhoto product={item} className={`${styles.photo} ${styles.detailPhoto}`} />
+      {item.image && <button className={styles.icon} type="button" onClick={zoom} aria-label="Увеличить фото" title="Увеличить фото">
+        <Icon name="zoom" size={18} />
+      </button>}
+    </div>
+    <div>
+      <p className={styles.sku}>Артикул {item.sku}</p>
+      <h3 className={styles.productTitle}>{item.title}</h3>
+      <div className={styles.between}>
+        <strong className={styles.detailPrice}>{formatCompactRubles(item.priceKopecks)}</strong>
+        <span className={styles.pill} data-stock={inStock}>
+          <span className={styles.dot} /> {inStock ? "В наличии" : "Нет в наличии"}
+        </span>
+      </div>
+    </div>
+    <dl className={styles.properties}>
+      <div><dt><Icon name="category" size={16} /> Категория</dt><dd>{item.category}</dd></div>
+      <div><dt><Icon name="layers" size={16} /> Вариантов</dt><dd>{item.variants.length}</dd></div>
+      <div><dt><Icon name="shop" size={16} /> Статус</dt><dd>{listingStatus(item, published)}</dd></div>
+    </dl>
+    {item.variants.length > 0 && <div>
+      <h4 id={variantsTitle}>Варианты</h4>
+      <ul className={styles.chips} aria-labelledby={variantsTitle} tabIndex={item.variants.length > 4 ? 0 : undefined}>
+        {item.variants.map(({ id, color, size, swatch, inStock }) =>
+          <li key={id}>{swatch && <span style={{ backgroundColor: swatch }} />}
+            <p>{variantLabel(color, size)}{!inStock && <small>Нет в наличии</small>}</p>
+          </li>
+      )}</ul>
+    </div>}
+    <div className={styles.detailFoot}>
+      {!item.archived && <button className={styles.switch} type="button" role="switch" aria-checked={!item.draft} aria-disabled={busy}
+        onClick={toggleDraft}>
+        Показывать на витрине <span aria-hidden="true" />
+      </button>}
+      {!published && !item.archived && !item.draft && <p className={styles.sku}>Товар появится после публикации витрины</p>}
+      <div className={styles.detailActions}>
+        {item.archived
+          ? <button className={styles.softButton} type="button" onClick={restore} aria-disabled={busy}>
+              Вернуть в каталог
+            </button>
+          : <button className={styles.primary} type="button" onClick={edit} disabled={busy}>
+              <Icon name="edit" size={18} /> Редактировать
+            </button>}
+        <button className={styles.icon} type="button" onClick={duplicate} aria-disabled={busy} aria-label="Создать копию" title="Создать копию">
+          <Icon name="copy" size={18} />
+        </button>
+      </div>
+      <Feedback error={error} />
+    </div>
+  </>;
+}

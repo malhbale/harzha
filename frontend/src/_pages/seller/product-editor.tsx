@@ -65,6 +65,10 @@ export function ProductEditor({ item, currentCategory = "", categories, busy, er
       return;
     }
     const form = new FormData(event.currentTarget);
+    if (variants.length === 1) {
+      if (!String(form.get("color") ?? "").trim()) form.set("color", "Основной");
+      if (!String(form.get("size") ?? "").trim()) form.set("size", "Единый");
+    }
     if (item) form.set("originalCategory", currentCategory);
     if (selectedCategory) form.set("existingCategory", "true");
     appendProductPhotos(form, photos, item?.gallery ?? []);
@@ -85,7 +89,7 @@ export function ProductEditor({ item, currentCategory = "", categories, busy, er
           <h3 id="product-details-title">О товаре</h3>
           <div className={styles.fields}>
             <label>Название
-              <input className="control" name="title" placeholder="Рубашка из льна" defaultValue={item?.title} maxLength={100} required />
+              <input className="control" name="title" placeholder="Настольная лампа" defaultValue={item?.title} maxLength={100} required />
             </label>
             <label>Цена, ₽
               <input className="control" name="price" placeholder="3900" inputMode="decimal" defaultValue={item ? item.priceKopecks / 100 : ""} required />
@@ -105,17 +109,17 @@ export function ProductEditor({ item, currentCategory = "", categories, busy, er
       </div>
 
       <section className={styles.panel} aria-labelledby="product-variants-title">
-        <h3 id="product-variants-title">Цвет и размер</h3>
-        <p className={styles.hint}>Добавьте вариант для каждого сочетания цвета и размера. Образец цвета можно указать в формате HEX.</p>
+        <h3 id="product-variants-title">Варианты товара</h3>
+        <p className={styles.hint}>На витрине эти поля подписаны «Цвет» и «Размер». Для размера можно указать объём, например 30 мл. Если у товара один вариант, пустые поля получат значения «Основной» и «Единый».</p>
         <div className={styles.variants} ref={variantList}>
           {variants.map((variant, index) => <fieldset className={styles.variant} key={variant.id}>
             <legend>Вариант {index + 1}</legend>
             <div className={styles.variantFields}>
-              <label>Название цвета
-                <input className="control" name="color" placeholder="Молочный" defaultValue={variant.color} maxLength={40} required />
+              <label>Цвет или исполнение
+                <input className="control" name="color" placeholder="Например, белый" defaultValue={variant.color} maxLength={40} required={variants.length > 1} />
               </label>
-              <label>Размер
-                <input className="control" name="size" placeholder="M" defaultValue={variant.size} maxLength={24} required />
+              <label>Размер или значение
+                <input className="control" name="size" placeholder="M, 30 мл, 20 × 30 см" defaultValue={variant.size} maxLength={24} required={variants.length > 1} />
               </label>
               <SwatchField initial={variant.swatch} variant={index + 1} />
             </div>
@@ -200,7 +204,7 @@ function CategoryField({ selected, categories, unavailable, selectRef, onSelect 
         : selected.length > 15 && <p className={`${styles.hint} ${styles.categoryName}`} aria-hidden="true">{selected}</p>}
     </>}
     {!selected && <label>{hasChoices ? "Название новой категории" : "Категория"}
-      <input className="control" name="category" placeholder="Рубашки" maxLength={48} required value={custom}
+      <input className="control" name="category" placeholder="Для дома" maxLength={48} required value={custom}
         onChange={event => setCustom(event.target.value)} />
     </label>}
   </>;
