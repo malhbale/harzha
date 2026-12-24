@@ -15,4 +15,4 @@ const compactRubles = new Intl.NumberFormat("ru-RU", {
 });
 
 export const formatCompactRubles = (kopecks: number): string =>
-  compactRubles.format(kopecks / 100);
+  kopecks % 100 ? formatRubles(kopecks) : compactRubles.format(kopecks / 100);

@@ -1,131 +1,333 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
-import type { Appearance } from "@/shared/model/appearance";
-import type { Product } from "@/shared/model/product";
+import type { Appearance, ShopSettings } from "@/shared/model/appearance";
+import type { Product, ProductVariant } from "@/shared/model/product";
+import { normalizeSettings } from "./catalog-settings.ts";
 
-export type Listing = Product & { archived:boolean };
+export type Listing = Product & { archived: boolean; draft: boolean };
+
 // An omitted image is retained, null explicitly removes it.
 type ImageChanges = Partial<Record<"cover" | "logo", Uint8Array | null>>;
 
-export function catalog(db:DatabaseSync) {
-  db.exec(`
-    CREATE TABLE IF NOT EXISTS published_shops(owner TEXT PRIMARY KEY REFERENCES sellers(name) ON DELETE CASCADE);
-    CREATE TABLE IF NOT EXISTS shop_appearance(
-      owner TEXT PRIMARY KEY REFERENCES sellers(name) ON DELETE CASCADE,
-      background TEXT NOT NULL, headline TEXT
-    );
-    CREATE TABLE IF NOT EXISTS shop_images(
-      owner TEXT NOT NULL REFERENCES shop_appearance(owner) ON DELETE CASCADE,
-      slot TEXT NOT NULL CHECK(slot IN ('cover','logo')),
-      photoId TEXT UNIQUE NOT NULL, photo BLOB NOT NULL,
-      PRIMARY KEY(owner,slot)
-    );
-    CREATE TABLE IF NOT EXISTS listings(
-      id TEXT PRIMARY KEY, owner TEXT NOT NULL REFERENCES sellers(name) ON DELETE CASCADE,
-      item TEXT NOT NULL, archived INTEGER NOT NULL DEFAULT 0,
-      photoId TEXT UNIQUE NOT NULL, photo BLOB NOT NULL
-    );
-    CREATE INDEX IF NOT EXISTS by_owner ON listings(owner,archived);
-  `);
-  if (!db.prepare("PRAGMA table_info(shop_appearance)").all().some(column => column.name === "headline")) {
-    db.exec("ALTER TABLE shop_appearance ADD COLUMN headline TEXT");
-  }
-  function published(owner:string) {
-    return !!db.prepare("SELECT 1 FROM published_shops WHERE owner=?").get(owner);
-  }
-  function appearance(owner:string):Appearance {
-    const rows=db.prepare(`SELECT background,headline,slot,photoId FROM shop_appearance
-      LEFT JOIN shop_images USING(owner) WHERE owner=?`).all(owner);
-    const result:Appearance={background:String(rows[0]?.background ?? "#191b18")};
-    if (typeof rows[0]?.headline === "string") result.headline = rows[0].headline;
-    for(const {slot,photoId} of rows){
-      if(slot==="cover" || slot==="logo") result[slot]="/api/catalog/"+photoId;
-    }
-    return result;
-  }
-  function saveAppearance(owner:string,background:string,images:ImageChanges,headline?:string) {
-    if (headline !== undefined && headline.length > 40) return "Заголовок обложки не должен превышать 40 символов.";
-    if(!/^#[0-9a-f]{6}$/i.test(background)) return "Укажите цвет фона в формате #RRGGBB.";
-    db.exec("BEGIN IMMEDIATE");
+const visible = "archived=0 AND draft=0";
+const hex = /^#[0-9a-f]{6}$/i;
+const photoUrl = (id: string) => "/api/catalog/" + id;
+
+function validCategory(name: string) {
+  return !!name && name.length <= 48 && name.toLowerCase() !== "все";
+}
+
+export function catalog(db: DatabaseSync) {
+  function transaction<T>(callback: () => T, begin = "BEGIN IMMEDIATE"): T {
+    db.exec(begin);
     try {
-      db.prepare(`INSERT INTO shop_appearance(owner,background) VALUES(?,?)
-        ON CONFLICT(owner) DO UPDATE SET background=excluded.background`).run(owner,background);
-      if (headline !== undefined) {
-        db.prepare("UPDATE shop_appearance SET headline=? WHERE owner=?").run(headline.trim(), owner);
-      }
-      for(const slot of ["cover","logo"] as const){
-        const image=images[slot];
-        if(image===undefined) continue;
-        if(image===null) db.prepare("DELETE FROM shop_images WHERE owner=? AND slot=?").run(owner,slot);
-        else db.prepare(`INSERT INTO shop_images(owner,slot,photoId,photo) VALUES(?,?,?,?)
-          ON CONFLICT(owner,slot) DO UPDATE SET photoId=excluded.photoId,photo=excluded.photo`)
-          .run(owner,slot,randomUUID(),image);
-      }
+      const result = callback();
       db.exec("COMMIT");
-    } catch(error) {
+      return result;
+    } catch (error) {
       db.exec("ROLLBACK");
       throw error;
     }
   }
-  function list(owner:string, includeArchived=false):Listing[] {
-    return db.prepare("SELECT item,archived FROM listings WHERE owner=? AND (archived=0 OR ?=1) ORDER BY rowid DESC")
-      .all(owner,Number(includeArchived)).map(row=>({...JSON.parse(String(row.item)),archived:!!row.archived}));
-  }
-  function save(owner:string,form:FormData,photo?:Uint8Array) {
-    const field=(key:string)=>String(form.get(key)??"").trim();
-    const id=field("id");
-    const previous=id ? db.prepare("SELECT item FROM listings WHERE owner=? AND id=?").get(owner,id) : null;
-    if(id && !previous) return "Товар не найден.";
-    const old:Product|undefined=previous && JSON.parse(String(previous.item));
-    if(!photo && !old) return "Добавьте фото товара.";
-    const title=field("title"),category=field("category"),description=field("description");
-    if(!title || title.length>100 || !category || category.length>48 || category.toLowerCase()==="все" || description.length>1500)
-      return "Проверьте название, категорию и описание. Категория «Все» зарезервирована.";
-    const price=field("price").replace(",",".");
-    const priceKopecks=Math.round(Number(price)*100);
-    if(!/^\d{1,8}(\.\d{1,2})?$/.test(price) || priceKopecks<1) return "Укажите цену в рублях, например 2500.";
-    const colors=form.getAll("color"), sizes=form.getAll("size");
-    const stock=new Set(form.getAll("stock"));
-    if(!colors.length || colors.length>100 || sizes.length!==colors.length) return "Нужно от 1 до 100 вариантов.";
-    const seen=new Set<string>();
-    const variants=[];
-    for(const [i,value] of colors.entries()){
-      const color=String(value).trim(),size=String(sizes[i]).trim();
-      const key=JSON.stringify([color,size]).toLowerCase();
-      if(!color || !size || color.length>40 || size.length>24 || size.toLowerCase()==="все" || seen.has(key))
-        return "Проверьте цвета и размеры. Варианты не должны повторяться.";
-      seen.add(key);
-      const match=old?.variants.find(v=>v.color.toLowerCase()===color.toLowerCase() && v.size.toLowerCase()===size.toLowerCase());
-      variants.push({color,size,inStock:stock.has(String(i)),id:match?.id??randomUUID()});
+
+  transaction(() => {
+    const hadCategories = db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='shop_categories'").get();
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS published_shops(owner TEXT PRIMARY KEY REFERENCES sellers(name) ON DELETE CASCADE);
+      CREATE TABLE IF NOT EXISTS shop_appearance(
+        owner TEXT PRIMARY KEY REFERENCES sellers(name) ON DELETE CASCADE,
+        background TEXT NOT NULL, headline TEXT, accent TEXT
+      );
+      CREATE TABLE IF NOT EXISTS shop_images(
+        owner TEXT NOT NULL REFERENCES shop_appearance(owner) ON DELETE CASCADE,
+        slot TEXT NOT NULL CHECK(slot IN ('cover','logo')),
+        photoId TEXT UNIQUE NOT NULL, photo BLOB NOT NULL,
+        PRIMARY KEY(owner,slot)
+      );
+      CREATE TABLE IF NOT EXISTS listings(
+        id TEXT PRIMARY KEY, owner TEXT NOT NULL REFERENCES sellers(name) ON DELETE CASCADE,
+        item TEXT NOT NULL, archived INTEGER NOT NULL DEFAULT 0, draft INTEGER NOT NULL DEFAULT 0,
+        photoId TEXT UNIQUE NOT NULL, photo BLOB NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS by_owner ON listings(owner,archived);
+      CREATE TABLE IF NOT EXISTS listing_images(
+        listingId TEXT NOT NULL REFERENCES listings(id) ON DELETE CASCADE,
+        photoId TEXT PRIMARY KEY, photo BLOB NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS listing_images_by_listing ON listing_images(listingId);
+      CREATE TABLE IF NOT EXISTS shop_categories(
+        owner TEXT NOT NULL REFERENCES sellers(name) ON DELETE CASCADE,
+        name TEXT NOT NULL,
+        PRIMARY KEY(owner,name)
+      );
+      CREATE TABLE IF NOT EXISTS shop_settings(
+        owner TEXT PRIMARY KEY REFERENCES sellers(name) ON DELETE CASCADE,
+        description TEXT NOT NULL, deliveryInfo TEXT NOT NULL,
+        whatsappPhone TEXT NOT NULL, telegramUsername TEXT NOT NULL
+      );
+    `);
+    const appearanceColumns = new Set(db.prepare("PRAGMA table_info(shop_appearance)").all().map(row => row.name));
+    if (!appearanceColumns.has("headline")) db.exec("ALTER TABLE shop_appearance ADD COLUMN headline TEXT");
+    if (!appearanceColumns.has("accent")) db.exec("ALTER TABLE shop_appearance ADD COLUMN accent TEXT");
+    if (!db.prepare("PRAGMA table_info(listings)").all().some(column => column.name === "draft")) {
+      db.exec("ALTER TABLE listings ADD COLUMN draft INTEGER NOT NULL DEFAULT 0");
     }
-    const photoId=randomUUID();
-    const item:Product={id:id||randomUUID(),title,category,description,priceKopecks,variants,
-      tone:"#eae7df",sku:old?.sku??randomUUID().slice(0,8),image:photo?"/api/catalog/"+photoId:old?.image};
-    const json=JSON.stringify(item);
-    if(!id) db.prepare("INSERT INTO listings(id,owner,item,photoId,photo) VALUES(?,?,?,?,?)").run(item.id,owner,json,photoId,photo!);
-    else if(photo) db.prepare("UPDATE listings SET item=?,photoId=?,photo=? WHERE owner=? AND id=?").run(json,photoId,photo,owner,id);
-    else db.prepare("UPDATE listings SET item=? WHERE owner=? AND id=?").run(json,owner,id);
+    if (!hadCategories) {
+      db.exec(`INSERT OR IGNORE INTO shop_categories(owner,name)
+        SELECT owner,json_extract(item,'$.category') FROM listings WHERE json_type(item,'$.category')='text'`);
+    }
+  });
+
+  function published(owner: string) {
+    return !!db.prepare("SELECT 1 FROM published_shops WHERE owner=?").get(owner);
   }
-  return {list,published,save,appearance,saveAppearance,
-    publish(owner:string,on:boolean){
-      if(on && !list(owner).length) return "Сначала добавьте товар.";
-      db.prepare(on?"INSERT OR IGNORE INTO published_shops VALUES(?)":"DELETE FROM published_shops WHERE owner=?").run(owner);
+
+  function hasVisibleListings(owner: string) {
+    return !!db.prepare(`SELECT 1 FROM listings WHERE owner=? AND ${visible} LIMIT 1`).get(owner);
+  }
+
+  function hideEmptyShop(owner: string) {
+    if (!hasVisibleListings(owner)) db.prepare("DELETE FROM published_shops WHERE owner=?").run(owner);
+  }
+
+  function appearance(owner: string): Appearance {
+    const rows = db.prepare(`SELECT background,headline,accent,slot,photoId FROM shop_appearance
+      LEFT JOIN shop_images USING(owner) WHERE owner=?`).all(owner);
+    const result: Appearance = { background: String(rows[0]?.background ?? "#191b18") };
+    const accent = rows[0]?.accent;
+    if (accent === "coral" || accent === "olive") result.accent = accent;
+    if (typeof rows[0]?.headline === "string") result.headline = rows[0].headline;
+    for (const { slot, photoId } of rows) {
+      if ((slot === "cover" || slot === "logo") && typeof photoId === "string") result[slot] = photoUrl(photoId);
+    }
+    return result;
+  }
+
+  function saveAppearance(owner: string, background: string, images: ImageChanges, headline?: string, accent?: string) {
+    if (headline !== undefined && headline.length > 40) return "Заголовок обложки не должен превышать 40 символов.";
+    if (!hex.test(background)) return "Укажите цвет фона в формате #RRGGBB.";
+    if (accent !== undefined && accent !== "coral" && accent !== "olive") return "Выберите акцент витрины.";
+
+    transaction(() => {
+      db.prepare(`INSERT INTO shop_appearance(owner,background,headline,accent) VALUES(?,?,?,?)
+        ON CONFLICT(owner) DO UPDATE SET background=excluded.background,
+          headline=coalesce(excluded.headline,shop_appearance.headline),
+          accent=coalesce(excluded.accent,shop_appearance.accent)`).run(owner, background, headline?.trim() ?? null, accent ?? null);
+      for (const slot of ["cover", "logo"] as const) {
+        const image = images[slot];
+        if (image === undefined) continue;
+        if (image === null) db.prepare("DELETE FROM shop_images WHERE owner=? AND slot=?").run(owner, slot);
+        else db.prepare(`INSERT INTO shop_images(owner,slot,photoId,photo) VALUES(?,?,?,?)
+          ON CONFLICT(owner,slot) DO UPDATE SET photoId=excluded.photoId,photo=excluded.photo`)
+          .run(owner, slot, randomUUID(), image);
+      }
+    });
+  }
+
+  function list(owner: string, includeHidden = false): Listing[] {
+    return db.prepare(`SELECT item,archived,draft,
+        (SELECT json_group_array(photoId ORDER BY rowid) FROM listing_images WHERE listingId=listings.id) AS gallery
+      FROM listings WHERE owner=? AND ((${visible}) OR ?=1) ORDER BY rowid DESC`)
+      .all(owner, Number(includeHidden)).map(row => {
+        const item: Product = JSON.parse(String(row.item));
+        const gallery: string[] = JSON.parse(String(row.gallery));
+        return {
+          ...item,
+          ...(gallery.length ? { gallery: gallery.map(photoUrl) } : {}),
+          archived: !!row.archived,
+          draft: !!row.draft,
+        };
+      });
+  }
+
+  function save(owner: string, form: FormData, photo?: Uint8Array, gallery: readonly Uint8Array[] = []) {
+    const field = (key: string) => String(form.get(key) ?? "").trim();
+    const id = field("id");
+    const title = field("title"), category = field("category"), description = field("description");
+    const originalCategory = form.get("originalCategory");
+    const selectedExistingCategory = form.get("existingCategory") === "true";
+    if (!title || title.length > 100 || !validCategory(category) || description.length > 1500) {
+      return "Проверьте название, категорию и описание. Категория «Все» зарезервирована.";
+    }
+    const price = field("price").replace(",", ".");
+    const priceKopecks = Math.round(Number(price) * 100);
+    if (!/^\d{1,8}(\.\d{1,2})?$/.test(price) || priceKopecks < 1) return "Укажите цену в рублях, например 2500.";
+    const draft = form.get("draft");
+    if (draft !== null && draft !== "true" && draft !== "false") return "Укажите статус товара.";
+    const colors = form.getAll("color"), sizes = form.getAll("size"), swatches = form.getAll("swatch");
+    const stock = new Set(form.getAll("stock"));
+    if (!colors.length || colors.length > 100 || sizes.length !== colors.length) return "Нужно от 1 до 100 вариантов.";
+    if (swatches.length && swatches.length !== colors.length) return "Укажите образец для каждого цвета или оставьте поле пустым.";
+    const removeGallery = new Set(form.getAll("removeGallery"));
+    const replaceGallery = form.getAll("replaceGallery");
+    if (replaceGallery.length && replaceGallery.length !== gallery.length) return "Проверьте список заменяемых фото.";
+
+    return transaction(() => {
+      const previous = id ? db.prepare("SELECT item,draft FROM listings WHERE owner=? AND id=?").get(owner, id) : undefined;
+      if (id && !previous) return "Товар не найден.";
+      const old: Product | undefined = previous && JSON.parse(String(previous.item));
+      if (!photo && !old) return "Добавьте фото товара.";
+
+      const existingCategories = categories(owner);
+      const hasCategory = existingCategories.includes(category);
+      if ((old && originalCategory !== null && old.category !== originalCategory) ||
+          (selectedExistingCategory && !hasCategory)) {
+        return "Категория изменилась. Обновите страницу и заново откройте редактор товара.";
+      }
+      const categoryName = hasCategory ? category
+        : existingCategories.find(name => name.toLowerCase() === category.toLowerCase()) ?? category;
+
+      const seen = new Set<string>();
+      const variants: ProductVariant[] = [];
+      for (const [i, colorValue] of colors.entries()) {
+        const sizeValue = sizes[i];
+        const swatchValue = swatches[i];
+        if (typeof colorValue !== "string" || typeof sizeValue !== "string") return "Проверьте цвета и размеры.";
+        if (swatchValue !== undefined && (typeof swatchValue !== "string" || (swatchValue !== "" && !hex.test(swatchValue)))) {
+          return "Укажите образец цвета в формате #RRGGBB.";
+        }
+        const color = colorValue.trim(), size = sizeValue.trim();
+        const key = JSON.stringify([color, size]).toLowerCase();
+        if (!color || !size || color.length > 40 || size.length > 24 || size.toLowerCase() === "все" || seen.has(key)) {
+          return "Проверьте цвета и размеры. Варианты не должны повторяться.";
+        }
+        seen.add(key);
+        const match = old?.variants.find(v => v.color.toLowerCase() === color.toLowerCase() && v.size.toLowerCase() === size.toLowerCase());
+        const swatch = swatchValue ?? match?.swatch;
+        variants.push({ color, size, inStock: stock.has(String(i)), id: match?.id ?? randomUUID(), ...(swatch ? { swatch } : {}) });
+      }
+
+      const previousGallery = id ? db.prepare("SELECT photoId FROM listing_images WHERE listingId=?").all(id)
+        .map(row => String(row.photoId)) : [];
+      const removed = previousGallery.filter(photo => removeGallery.has(photoUrl(photo)));
+      if (removed.length !== removeGallery.size) return "Дополнительное фото не найдено у этого товара.";
+      const availablePhotos = new Map(previousGallery.map(photo => [photoUrl(photo), photo]));
+      const replacements = new Map<number, string>();
+      for (const [index, url] of replaceGallery.entries()) {
+        if (url === "") continue;
+        if (typeof url !== "string" || removeGallery.has(url)) return "Проверьте список заменяемых фото.";
+        const previousId = availablePhotos.get(url);
+        if (!previousId) return "Дополнительное фото не найдено у этого товара.";
+        availablePhotos.delete(url);
+        replacements.set(index, previousId);
+      }
+      if (previousGallery.length - removed.length + gallery.length - replacements.size > 4) {
+        return "Добавьте не более четырёх дополнительных фото.";
+      }
+
+      const photoId = photo ? randomUUID() : null;
+      const item: Product = {
+        id: id || randomUUID(), title, category: categoryName, description, priceKopecks, variants,
+        tone: "#eae7df", sku: old?.sku ?? randomUUID().slice(0, 8), image: photoId ? photoUrl(photoId) : old?.image,
+      };
+      const json = JSON.stringify(item);
+      const isDraft = draft === null ? Number(previous?.draft ?? 0) : Number(draft === "true");
+      db.prepare("INSERT OR IGNORE INTO shop_categories(owner,name) VALUES(?,?)").run(owner, categoryName);
+      if (!id) {
+        db.prepare("INSERT INTO listings(id,owner,item,draft,photoId,photo) VALUES(?,?,?,?,?,?)")
+          .run(item.id, owner, json, isDraft, photoId, photo!);
+      } else {
+        db.prepare(`UPDATE listings SET item=?,draft=?,photoId=coalesce(?,photoId),photo=coalesce(?,photo)
+          WHERE owner=? AND id=?`).run(json, isDraft, photoId, photo ?? null, owner, id);
+      }
+      if (removed.length) {
+        const remove = db.prepare("DELETE FROM listing_images WHERE listingId=? AND photoId=?");
+        for (const removedId of removed) remove.run(item.id, removedId);
+      }
+      if (gallery.length) {
+        const append = db.prepare("INSERT INTO listing_images(listingId,photoId,photo) VALUES(?,?,?)");
+        const replace = db.prepare("UPDATE listing_images SET photoId=?,photo=? WHERE listingId=? AND photoId=?");
+        for (const [index, image] of gallery.entries()) {
+          const previousId = replacements.get(index);
+          if (previousId) replace.run(randomUUID(), image, item.id, previousId);
+          else append.run(item.id, randomUUID(), image);
+        }
+      }
+      if (isDraft) hideEmptyShop(owner);
+    });
+  }
+
+  function categories(owner: string) {
+    return db.prepare(`SELECT name FROM shop_categories WHERE owner=?
+      UNION SELECT json_extract(item,'$.category') FROM listings WHERE owner=?`).all(owner, owner)
+      .flatMap(row => typeof row.name === "string" ? [row.name] : [])
+      .sort((a, b) => a.localeCompare(b, "ru"));
+  }
+
+  function saveCategory(owner: string, previous: string, name: string) {
+    const old = previous.trim();
+    const next = name.trim();
+    if ((!old && !next) || (next && !validCategory(next))) return { error: "Укажите название категории до 48 символов. Название «Все» зарезервировано.", status: 400 };
+    return transaction(() => {
+      const existing = categories(owner);
+      if (old && !existing.includes(old)) return { error: "Категория не найдена.", status: 404 };
+      if (old && old === next) return;
+      if (next && existing.some(category => category !== old && category.toLowerCase() === next.toLowerCase())) {
+        return { error: "Категория с таким названием уже есть.", status: 409 };
+      }
+      if (!next && db.prepare("SELECT 1 FROM listings WHERE owner=? AND json_extract(item,'$.category')=? LIMIT 1").get(owner, old)) {
+        return { error: "Переместите товары из этой категории перед удалением.", status: 409 };
+      }
+      if (old) db.prepare("DELETE FROM shop_categories WHERE owner=? AND name=?").run(owner, old);
+      if (next) {
+        db.prepare("INSERT INTO shop_categories(owner,name) VALUES(?,?)").run(owner, next);
+        if (old) db.prepare(`UPDATE listings SET item=json_set(item,'$.category',?)
+          WHERE owner=? AND json_extract(item,'$.category')=?`).run(next, owner, old);
+      }
+    });
+  }
+
+  function settings(owner: string): ShopSettings {
+    const row = db.prepare("SELECT description,deliveryInfo,whatsappPhone,telegramUsername FROM shop_settings WHERE owner=?").get(owner);
+    return {
+      description: String(row?.description ?? ""),
+      deliveryInfo: String(row?.deliveryInfo ?? ""),
+      whatsappPhone: String(row?.whatsappPhone ?? ""),
+      telegramUsername: String(row?.telegramUsername ?? ""),
+    };
+  }
+
+  function saveSettings(owner: string, input: ShopSettings) {
+    const values = normalizeSettings(input);
+    if (typeof values === "string") return values;
+    db.prepare(`INSERT INTO shop_settings(owner,description,deliveryInfo,whatsappPhone,telegramUsername) VALUES(?,?,?,?,?)
+      ON CONFLICT(owner) DO UPDATE SET description=excluded.description,deliveryInfo=excluded.deliveryInfo,
+        whatsappPhone=excluded.whatsappPhone,telegramUsername=excluded.telegramUsername`)
+      .run(owner, values.description, values.deliveryInfo, values.whatsappPhone, values.telegramUsername);
+  }
+
+  return {
+    list, published, save, appearance, saveAppearance, categories, saveCategory, settings, saveSettings,
+    checkoutSnapshot(owner: string) {
+      return transaction(() => published(owner) ? { products: list(owner), settings: settings(owner) } : undefined, "BEGIN");
     },
-    archive(owner:string,id:string,on:boolean){
-      if(!db.prepare("UPDATE listings SET archived=? WHERE owner=? AND id=?").run(Number(on),owner,id).changes) return "Товар не найден.";
-      if(on && !list(owner).length) db.prepare("DELETE FROM published_shops WHERE owner=?").run(owner);
+    publish(owner: string, on: boolean) {
+      return transaction(() => {
+        if (on && !hasVisibleListings(owner)) return "Сначала добавьте товар или снимите статус черновика.";
+        db.prepare(on ? "INSERT OR IGNORE INTO published_shops VALUES(?)" : "DELETE FROM published_shops WHERE owner=?").run(owner);
+      });
     },
-    deleteArchived(owner:string,id:string){
-      if(!db.prepare("DELETE FROM listings WHERE owner=? AND id=? AND archived=1").run(owner,id).changes)
+    archive(owner: string, id: string, on: boolean) {
+      return transaction(() => {
+        if (!db.prepare("UPDATE listings SET archived=? WHERE owner=? AND id=?").run(Number(on), owner, id).changes) return "Товар не найден.";
+        if (on) hideEmptyShop(owner);
+      });
+    },
+    deleteArchived(owner: string, id: string) {
+      if (!db.prepare("DELETE FROM listings WHERE owner=? AND id=? AND archived=1").run(owner, id).changes) {
         return "Товар не найден в архиве.";
+      }
     },
-    photo(id:string,viewer?:string){
-      return db.prepare(`SELECT photo FROM listings WHERE photoId=:id AND
-        (owner=:viewer OR (archived=0 AND owner IN (SELECT owner FROM published_shops)))
+    photo(id: string, viewer?: string) {
+      const listingAccess = `(owner=:viewer OR (${visible} AND owner IN (SELECT owner FROM published_shops)))`;
+      return db.prepare(`SELECT photo FROM listings WHERE photoId=:id AND ${listingAccess}
+        UNION ALL
+        SELECT listing_images.photo FROM listing_images JOIN listings ON listings.id=listing_images.listingId
+          WHERE listing_images.photoId=:id AND ${listingAccess}
         UNION ALL
         SELECT photo FROM shop_images WHERE photoId=:id AND
-        (owner=:viewer OR owner IN (SELECT owner FROM published_shops))`)
-        .get({id,viewer:viewer??""})?.photo as Uint8Array|undefined;
-    }
+          (owner=:viewer OR owner IN (SELECT owner FROM published_shops))`)
+        .get({ id, viewer: viewer ?? "" })?.photo as Uint8Array | undefined;
+    },
   };
 }

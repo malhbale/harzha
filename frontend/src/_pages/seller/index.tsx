@@ -27,5 +27,6 @@ export async function DashboardPage() {
   const { catalog } = store();
   return <Dashboard key={owner} owner={owner} initial={{
     items: catalog.list(owner, true), published: catalog.published(owner), appearance: catalog.appearance(owner),
+    categories: catalog.categories(owner), settings: catalog.settings(owner),
   }} />;
 }

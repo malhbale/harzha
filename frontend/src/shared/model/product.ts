@@ -2,6 +2,7 @@ export interface ProductVariant {
   id: string;
   size: string;
   color: string;
+  swatch?: string;
   inStock: boolean;
 }
 
@@ -14,5 +15,6 @@ export interface Product {
   priceKopecks: number;
   tone: string;
   image?: string;
+  gallery?: string[];
   variants: ProductVariant[];
 }

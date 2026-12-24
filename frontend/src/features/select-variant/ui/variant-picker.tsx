@@ -1,106 +1,73 @@
 "use client";
 
 import { useState } from "react";
-import { Button } from "glisse";
 import { ProductPhoto, type Product } from "@/entities/product";
-import { formatCompactRubles, formatRubles } from "@/shared/lib/money";
-import styles from "./variant-picker.module.css";
+import { Icon } from "@/shared/ui/icon";
+import { formatCompactRubles } from "@/shared/lib/money";
+import s from "./variant-picker.module.css";
 
 interface Props {
   product: Product;
   onAdd: (variantId: string) => void;
-  demo?: boolean;
+  preferredSize?: string;
 }
 
-const swatches: Record<string, string> = {
-  Молочный: "#fffaf0",
-  Чёрный: "#272522",
-  Бежевый: "#c5a88a",
-};
+function Gallery({ product }: { product: Product }) {
+  const [index, setIndex] = useState(0);
+  const photos = [product.image, ...(product.gallery ?? [])];
+  return <div className={s.gallery}>
+    <ProductPhoto product={{ ...product, image: photos[index] }} className={s.photo} loading="eager" />
+    {photos.length > 1 && <div role="group" aria-label="Фотографии товара" className={s.thumbs}>
+      {photos.map((src, i) => <button key={src} aria-pressed={i === index}
+        onClick={() => setIndex(i)} aria-label={`Фото ${i + 1} из ${photos.length}`}>
+        <img src={src} alt="" />
+      </button>)}
+    </div>}
+  </div>;
+}
 
-export function VariantPicker({ product, onAdd, demo }: Props) {
-  const [variantId, setVariantId] = useState(() =>
-    product.variants.find((variant) => variant.inStock)?.id ?? ""
-  );
-  const current = product.variants.find((variant) => variant.id === variantId);
-  const selected = current?.inStock ? current : undefined;
-  const add = () => selected && onAdd(selected.id);
-
-  if (demo) {
-    const colors = [...new Set(product.variants.map((variant) => variant.color))];
-    const sizes = product.variants.filter((variant) => variant.color === current?.color);
-    return (
-      <section className={styles.picker}>
-        <div className={styles.summary}>
-          <ProductPhoto product={product} className={styles.photo} />
-          <div>
-            <span className={styles.sku}>Арт. {product.sku}</span>
-            <h2>{product.title}</h2>
-            <p>{product.description}</p>
-            <strong>{formatCompactRubles(product.priceKopecks)}</strong>
-          </div>
-        </div>
-        {current && <>
-          <fieldset>
-            <legend>Цвет</legend>
-            <div className={styles.choices}>
-              {colors.map((color) => {
-                const variants = product.variants.filter((variant) => variant.color === color);
-                const available = variants.find((variant) => variant.inStock);
-                const next = variants.find((variant) => variant.size === current.size) ?? available;
-                const active = color === current.color;
-                return (
-                  <Button key={color} disabled={!available} aria-pressed={active}
-                    variant={active ? "filled" : "glass"} onClick={() => next && setVariantId(next.id)}>
-                    <span className={styles.swatch} style={{ backgroundColor: swatches[color] ?? product.tone }} />
-                    {color}
-                  </Button>
-                );
-              })}
-            </div>
-          </fieldset>
-          <fieldset>
-            <legend>Размер</legend>
-            <div className={styles.choices}>
-              {sizes.map((variant) => (
-                <Button key={variant.id} disabled={!variant.inStock}
-                  aria-pressed={variant.id === selected?.id}
-                  variant={variant.id === selected?.id ? "filled" : "glass"}
-                  onClick={() => setVariantId(variant.id)}>
-                  {variant.size}
-                </Button>
-              ))}
-            </div>
-            {!selected && <p role="status">Размер {current.size} недоступен. Выберите другой.</p>}
-          </fieldset>
-        </>}
-        <Button variant="filled" disabled={!selected} onClick={add}>
-          {current ? "В корзину" : "Нет в наличии"}
-        </Button>
-      </section>
-    );
-  }
-
-  return (
-    <section className="variant-picker">
-      <ProductPhoto product={product} className="detail-photo" />
-      <h2>{product.title}</h2>
-      <p className="detail-price">{formatRubles(product.priceKopecks)}</p>
-      <p>{product.description}</p>
-      <fieldset>
-        <legend>Цвет и размер</legend>
-        <div className="variant-options">
-          {product.variants.map((variant) => (
-            <button type="button" key={variant.id} disabled={!variant.inStock}
-              aria-pressed={variantId === variant.id} className="option" onClick={() => setVariantId(variant.id)}>
-              {variant.color} / {variant.size}
-            </button>
-          ))}
-        </div>
-      </fieldset>
-      <button type="button" className="primary-button" disabled={!selected} onClick={add}>
-        В корзину
-      </button>
-    </section>
-  );
+export function VariantPicker({ product, onAdd, preferredSize }: Props) {
+  const available = product.variants.filter(v => v.inStock);
+  const start = available.find(v => v.size === preferredSize) ?? available[0] ?? product.variants[0];
+  const [color, setColor] = useState(start?.color);
+  const [size, setSize] = useState(start?.size);
+  const colors = [...new Set(product.variants.map(v => v.color))];
+  const variants = product.variants.filter(v => v.color === color);
+  const selected = variants.find(v => v.inStock && v.size === size);
+  return <section className={s.picker}>
+    <div className={s.summary}>
+      <Gallery product={product} />
+      <div>
+        <span className={s.sku}>Арт. {product.sku}</span>
+        <h3>{product.title}</h3>
+        <strong>{formatCompactRubles(product.priceKopecks)}</strong>
+        <p>{product.description}</p>
+      </div>
+    </div>
+    <fieldset>
+      <legend>Цвет</legend>
+      <div className={s.choices}>
+        {colors.map(name => {
+          const options = product.variants.filter(v => v.color === name);
+          const swatch = options.find(v => v.swatch)?.swatch;
+          return <button className="option" key={name} disabled={!options.some(v => v.inStock)}
+            aria-pressed={name === color} onClick={() => setColor(name)}>
+            {swatch && <span className={s.swatch} style={{ backgroundColor: swatch }} />}
+            {name}{name === color && <Icon name="check" size={16} />}
+          </button>;
+        })}
+      </div>
+    </fieldset>
+    <fieldset>
+      <legend>Размер</legend>
+      <div className={s.choices}>
+        {variants.map(v => <button className="option" key={v.id} disabled={!v.inStock}
+          aria-pressed={v.id === selected?.id} onClick={() => setSize(v.size)}>
+          {v.size}{v.id === selected?.id && <Icon name="check" size={16} />}
+        </button>)}
+      </div>
+      {!selected && <p role="status">{available.length ? `Размер ${size} недоступен для этого цвета. Выберите другой размер.` : "Нет в наличии"}</p>}
+    </fieldset>
+    <button className="primary-button" disabled={!selected} onClick={() => selected && onAdd(selected.id)}>В корзину</button>
+  </section>;
 }

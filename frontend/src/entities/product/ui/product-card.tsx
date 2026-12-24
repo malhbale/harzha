@@ -1,30 +1,26 @@
-import type { Product } from "../model/types";
-import { formatRubles } from "@/shared/lib/money";
+import { Icon } from "@/shared/ui/icon";
+import { formatCompactRubles } from "@/shared/lib/money";
 import { ProductPhoto } from "./product-photo";
+import type { Product } from "../model/types";
+import s from "./product-card.module.css";
 
-interface Props {
-  product: Product;
-  onSelect: () => void;
-}
-
-export function ProductCard({ product, onSelect }: Props) {
-  const available = product.variants.some((variant) => variant.inStock);
-  const sizes = [...new Set(product.variants.filter((variant) => variant.inStock).map((variant) => variant.size))];
-
-  return (
-    <article className="product-card">
-      <button className="product-open" onClick={onSelect} type="button" aria-label={`Подробнее: ${product.title}`}>
-        <ProductPhoto product={product} decorative />
-        <div className="product-copy">
-          <h3>{product.title}</h3>
-          <p className="product-description">{product.description}</p>
-          <span className="availability">{available ? `Размеры: ${sizes.join(" · ")}` : "Нет в наличии"}</span>
-        </div>
-      </button>
-      <div className="product-actions">
-        <strong>{formatRubles(product.priceKopecks)}</strong>
-        <button type="button" className="add-button" onClick={onSelect} disabled={!available} aria-label={`Выбрать вариант: ${product.title}`}>+</button>
+export function ProductCard({ product, saved, onSave, onOpen }: {
+  product: Product; saved: boolean; onSave: () => void; onOpen: () => void;
+}) {
+  const sizes = [...new Set(product.variants.filter(item => item.inStock).map(item => item.size))];
+  return <article className={s.product}>
+    <ProductPhoto product={product} decorative className={s.picture} />
+    <button className={s.save} aria-label={`${saved ? "Убрать из избранного" : "В избранное"}: ${product.title}`}
+      aria-pressed={saved} onClick={onSave}><Icon name="heart" filled={saved} /></button>
+    <div className={s.details}>
+      <h3><button aria-label={`Подробнее: ${product.title}`} onClick={onOpen}>{product.title}</button></h3>
+      <p>{sizes.length ? sizes.join(" · ") : "Нет в наличии"}</p>
+      <div>
+        <strong>{formatCompactRubles(product.priceKopecks)}</strong>
+        <button className="icon-button" aria-label={`Выбрать вариант: ${product.title}`} disabled={!sizes.length} onClick={onOpen}>
+          <Icon name="plus" />
+        </button>
       </div>
-    </article>
-  );
+    </div>
+  </article>;
 }

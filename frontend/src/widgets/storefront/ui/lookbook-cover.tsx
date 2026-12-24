@@ -1,6 +1,6 @@
 import Image from "next/image";
 import { useEffect, useState, type ReactNode } from "react";
-import { Button, Toolbar } from "glisse";
+
 import type { Product } from "@/entities/product";
 import type { Appearance } from "@/shared/model/appearance";
 import { formatCompactRubles } from "@/shared/lib/money";
@@ -50,16 +50,16 @@ export function LookbookCover({ name, products, appearance, actions, showCover, 
   const turn = (step: number) => setIndex(current => (current + step + slides.length) % slides.length);
 
   return (
-    <header id="shop-top" className={styles.header}>
+    <header className={styles.header}>
       <div className={styles.masthead}>
         <nav className={styles.nav} aria-label="О магазине">
           <button type="button" onClick={onProducts}>Товары</button>
           <button type="button" onClick={onDelivery}>Доставка и оплата</button>
         </nav>
-        <a className={styles.wordmark} href="#shop-top" aria-label={name} title={name}>
+        <div className={styles.wordmark} data-long={name.length > 14} title={name}>
           {appearance?.logo && <img src={appearance.logo} alt="" />}
           <span>{name}</span>
-        </a>
+        </div>
         {actions}
       </div>
       {showCover && <section className={styles.campaign} data-theme="dark" aria-label="Лукбук" aria-roledescription="Карусель"
@@ -70,16 +70,16 @@ export function LookbookCover({ name, products, appearance, actions, showCover, 
           <p>Лукбук <span /> 0{active + 1} / 0{slides.length}</p>
           {story.title && <h1>{story.title}{story.accent && <> <em>{story.accent}</em></>}</h1>}
           {featured ? (
-            <Button className={styles.product} onClick={() => onOpen(featured)}>
+            <button className={`primary-button ${styles.product}`} onClick={() => onOpen(featured)}>
               <b>{featured.title}</b> <span>{formatCompactRubles(featured.priceKopecks)}</span>
               <ShopIcon name="expand" />
-            </Button>
-          ) : <Button className={styles.product} onClick={onProducts}>К товарам <ShopIcon name="expand" /></Button>}
+            </button>
+          ) : <button className={`primary-button ${styles.product}`} onClick={onProducts}>К товарам <ShopIcon name="expand" /></button>}
         </div>
-        {slides.length > 1 && <Toolbar aria-label="Листать лукбук" className={styles.turn} items={[
-          <Button key="prev" icon={<ShopIcon name="left" />} aria-label="Предыдущий товар" onClick={() => turn(-1)} />,
-          <Button key="next" icon={<ShopIcon name="right" />} aria-label="Следующий товар" onClick={() => turn(1)} />,
-        ]} />}
+        {slides.length > 1 && <div role="group" aria-label="Листать лукбук" className={styles.turn}>
+          <button className="icon-button" aria-label="Предыдущий товар" onClick={() => turn(-1)}><ShopIcon name="left" /></button>
+          <button className="icon-button" aria-label="Следующий товар" onClick={() => turn(1)}><ShopIcon name="right" /></button>
+        </div>}
       </section>}
     </header>
   );

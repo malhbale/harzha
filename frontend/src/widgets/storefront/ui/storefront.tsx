@@ -12,7 +12,7 @@ function darkBackground(hex: string) {
   return 0.2126 * r + 0.7152 * g + 0.0722 * b < 0.179;
 }
 
-type Props = { shop: Shop; products: Product[]; appearance: Appearance; preview?: boolean };
+type Props = { shop: Shop; products: Product[]; appearance: Appearance; preview?: boolean; unpublished?: boolean };
 
 export function Storefront(props: Props) {
   const initialTheme = darkBackground(props.appearance.background) ? "dark" : "light";

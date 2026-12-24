@@ -15,7 +15,7 @@ export async function StorefrontPage({ params }: { params: Promise<{ shopSlug: s
     const products=catalog.list(shopSlug);
     return <>
       {owner && <header className="home-shell home-header"><Link href="/dashboard">← В кабинет</Link>{live?"Опубликовано":"Черновик"}</header>}
-      <Storefront shop={sellerShop(shopSlug)} products={products} appearance={catalog.appearance(shopSlug)} />
+      <Storefront key={shopSlug} shop={sellerShop(shopSlug, catalog.settings(shopSlug))} unpublished={!live} products={products} appearance={catalog.appearance(shopSlug)} />
     </>;
   }
   return <DemoPage />;
