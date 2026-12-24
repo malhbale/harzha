@@ -3,43 +3,30 @@
 import { useEffect, useRef, useState } from "react";
 import type { Shop } from "@/entities/shop";
 import { ProductCard, ProductPhoto, type Product } from "@/entities/product";
-import { useCart, MAX_LINES, MAX_QUANTITY } from "@/entities/cart";
+import { useStorefront } from "../model/use-storefront";
 import { VariantPicker } from "@/features/select-variant";
 import { CartPanel } from "@/features/checkout";
 
 export function Storefront({ shop, products }: { shop: Shop; products: Product[] }) {
   const initials = shop.name.length > 5 ? shop.name.slice(0,2).toUpperCase() : shop.name;
-  const cart = useCart(shop.slug);
-  const [category, setCategory] = useState("Все");
-  const [size, setSize] = useState("Все");
-  const [query, setQuery] = useState("");
+  const {
+    cart, count, changeQuantity, categories, category, setCategory, sizes, size, setSize, query, setQuery,
+    filtered, numberOfProducts, productCountLabel, selected, panel, notice, openProduct, openCart: showCart, closePanel, add,
+  } = useStorefront(shop, products);
+  const openCart = () => { setMenuOpen(false); showCart(); };
   const [searchOpen, setSearchOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
-  const [selected, setSelected] = useState<Product | null>(null);
-  const [panel, setPanel] = useState<"cart" | "product" | null>(null);
-  const [notice, setNotice] = useState("");
   const catalogRef = useRef<HTMLElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
-  const categories = [...new Set(products.map((product) => product.category))];
-  const sizes = [...new Set(products.flatMap((product) => product.variants.map((variant) => variant.size)))];
-  const normalizedQuery = query.trim().toLocaleLowerCase("ru-RU");
-  const filtered = products.filter((product) =>
-    (category === "Все" || product.category === category) &&
-    (size === "Все" || product.variants.some((variant) => variant.inStock && variant.size === size)) &&
-    (!normalizedQuery || `${product.title} ${product.description} ${product.sku} ${product.category}`.toLocaleLowerCase("ru-RU").includes(normalizedQuery)));
-  const count = cart.items.reduce((total, item) => total + item.quantity, 0);
-  const numberOfProducts = filtered.length;
-  const productCountLabel = numberOfProducts % 10 === 1 && numberOfProducts % 100 !== 11
-    ? "товар" : [2, 3, 4].includes(numberOfProducts % 10) && ![12, 13, 14].includes(numberOfProducts % 100) ? "товара" : "товаров";
 
   useEffect(() => {
     if (!panel && !menuOpen) return;
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") { setPanel(null); setMenuOpen(false); setNotice(""); }
+      if (event.key === "Escape") { closePanel(); setMenuOpen(false); }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [panel, menuOpen]);
+  }, [panel, menuOpen, closePanel]);
 
   useEffect(() => {
     if (searchOpen) searchRef.current?.focus();
@@ -62,18 +49,6 @@ export function Storefront({ shop, products }: { shop: Shop; products: Product[]
     if (scroll) scrollToCatalog();
   };
 
-  const openCart = () => { setMenuOpen(false); setPanel("cart"); setNotice(""); };
-  const openProduct = (product: Product) => { setSelected(product); setPanel("product"); setNotice(""); };
-  const add = (variantId: string) => {
-    const existing = cart.items.find((item) => item.variantId === variantId);
-    if ((!existing && cart.items.length >= MAX_LINES) || (existing && existing.quantity >= MAX_QUANTITY)) {
-      setNotice("Достигнут лимит корзины.");
-      return;
-    }
-    cart.add(variantId);
-    setNotice("Товар добавлен в корзину");
-    setPanel("cart");
-  };
   const whatsapp = shop.whatsappPhone?.replace(/[+\s()-]/g, "");
   const telegram = shop.telegramUsername?.trim().replace(/^@/, "");
 
@@ -146,10 +121,10 @@ export function Storefront({ shop, products }: { shop: Shop; products: Product[]
       {panel && (
         <section className="overlay" aria-label={panel === "cart" ? "Корзина" : "Карточка товара"}>
           <div className="sheet" role="dialog" aria-modal="true" aria-label={panel === "cart" ? "Корзина" : "Товар"}>
-            <div className="sheet-top"><h2>{panel === "cart" ? "Корзина" : "Товар"}</h2><button className="close-button" type="button" aria-label="Закрыть" onClick={() => { setPanel(null); setNotice(""); }}>×</button></div>
+            <div className="sheet-top"><h2>{panel === "cart" ? "Корзина" : "Товар"}</h2><button className="close-button" type="button" aria-label="Закрыть" onClick={closePanel}>×</button></div>
             {notice && <p role="status" className="notice">{notice}</p>}
             {panel === "product" && selected && <VariantPicker key={selected.id} product={selected} onAdd={add} />}
-            {panel === "cart" && <CartPanel items={cart.items} products={products} shop={shop} onChange={cart.change} />}
+            {panel === "cart" && <CartPanel items={cart.items} products={products} shop={shop} onChange={changeQuantity} />}
           </div>
         </section>
       )}

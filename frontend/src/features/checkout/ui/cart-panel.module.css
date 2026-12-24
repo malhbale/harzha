@@ -1,0 +1,101 @@
+.cart {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  color: var(--ink);
+  container-type: inline-size;
+}
+
+.line {
+  display: grid;
+  align-items: center;
+  grid-template-columns: 76px minmax(0, 1fr) auto;
+  gap: 14px;
+  padding-bottom: 18px;
+  border-bottom: 1px solid #303e2b24;
+}
+
+.line .photo {
+  border-radius: 12px;
+}
+
+.line strong {
+  font-size: 16px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.line p {
+  margin-top: 4px;
+  font-size: 13px;
+  color: #565b52;
+}
+
+.line p:last-child {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--olive);
+}
+
+.quantity {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-variant-numeric: tabular-nums;
+}
+
+.quantity span {
+  min-width: 2ch;
+  text-align: center;
+}
+
+.cart textarea {
+  background: #fffaf099;
+  border-radius: 14px;
+  font-size: 16px;
+}
+
+.cart textarea:focus-visible {
+  outline: 2px solid var(--sage);
+  outline-offset: 2px;
+}
+
+.empty {
+  color: #53584f;
+  text-align: center;
+  padding: 28px 0 42px;
+}
+
+:global([data-theme="dark"]) .cart .line,
+:global([data-theme="dark"]) .cart :global(.cart-line) {
+  border-color: var(--line);
+}
+
+:global([data-theme="dark"]) .empty,
+:global([data-theme="dark"]) .line p:not(:last-child),
+:global([data-theme="dark"]) .cart :global(.cart-line) p,
+:global([data-theme="dark"]) .cart :global(.draft-panel) p {
+  color: var(--muted);
+}
+
+:global([data-theme="dark"]) .cart textarea {
+  color-scheme: dark;
+  background: var(--paper);
+  color: var(--ink);
+  border-color: var(--line);
+}
+
+:global([data-theme="dark"]) .cart button:disabled {
+  opacity: .6;
+}
+
+@container (width < 380px) {
+  .line {
+    grid-template-columns: 30% minmax(0, 1fr);
+    gap: 10px 16px;
+  }
+
+  .line .photo {
+    grid-row: span 2;
+  }
+}

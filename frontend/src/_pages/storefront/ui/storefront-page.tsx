@@ -2,7 +2,7 @@ import Link from "next/link";
 import { currentShop, store } from "@/entities/seller";
 import { notFound } from "next/navigation";
 import { demoShop } from "@/entities/shop";
-import { demoProducts } from "@/entities/product";
+import { DemoPage } from "./demo-page";
 import { Storefront } from "@/widgets/storefront";
 
 export async function StorefrontPage({ params }: { params: Promise<{ shopSlug: string }> }) {
@@ -19,5 +19,5 @@ export async function StorefrontPage({ params }: { params: Promise<{ shopSlug: s
         <main className="home-shell"><section className="home-content"><h1 style={{overflowWrap:"anywhere"}}>{shopSlug}</h1><p>В каталоге пока нет товаров.</p></section></main>}
     </>;
   }
-  return <Storefront shop={demoShop} products={demoProducts} />;
+  return <DemoPage />;
 }

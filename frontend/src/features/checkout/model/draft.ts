@@ -13,6 +13,7 @@ export function prepareDraft(items: CartItem[], products: Product[]) {
       continue;
     }
     lines.push({
+      product,
       variantId: variant.id,
       title: product.title,
       sku: product.sku,
