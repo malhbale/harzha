@@ -10,7 +10,7 @@ export async function HomePage() {
       <section className="home-content">
         <p className="eyebrow">Интернет-витрины</p>
         <h1>Твой магазин<br />в одной ссылке.</h1>
-        <p>Каталог, корзина и заказ прямо в мессенджер.</p>
+        <p>Каталог, корзина и заказы в WhatsApp или Telegram.</p>
         <Link className="primary-button" href={name?"/dashboard":"/register"}>{name?"Мой магазин":"Создать магазин"}</Link>{" "}
         <Link className="secondary-button" href="/demo">Открыть демо-витрину</Link>
       </section>
