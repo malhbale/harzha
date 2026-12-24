@@ -212,13 +212,13 @@
   .rail {
     flex-direction: row;
     position: fixed;
-    inset: auto 16px calc(12px + env(safe-area-inset-bottom));
+    inset: auto 16px calc(12px + env(safe-area-inset-bottom)) 0;
     height: auto;
     box-shadow: 0 5px 28px #0002;
     justify-content: space-around;
     gap: 0;
     padding: 9px;
-    border-radius: 22px;
+    border-radius: 0 22px 22px 0;
   }
   .rail .help, .rail .config, .rail button::after { display: none; }
   .top { flex-wrap: wrap; gap: 14px 6px; padding: 0; }
