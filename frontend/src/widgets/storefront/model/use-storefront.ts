@@ -1,17 +1,27 @@
 import { useCallback, useState } from "react";
 import type { Shop } from "@/entities/shop";
 import type { Product } from "@/entities/product";
+import { filterProducts } from "./filter";
 import { useCart, MAX_LINES, MAX_QUANTITY } from "@/entities/cart";
 
 export function useStorefront(shop: Shop, products: Product[], preview = false) {
   const cart = useCart(shop.slug, !preview);
   const [selectedCategory, setCategory] = useState("Все");
+  const [query, setQuery] = useState("");
+  const [selectedSize, setSize] = useState("");
   const [selected, setSelected] = useState<Product | null>(null);
   const [panel, setPanel] = useState<"cart" | "product" | null>(null);
   const [notice, setNotice] = useState("");
   const categories = [...new Set(products.map((product) => product.category))];
   const category = categories.includes(selectedCategory) ? selectedCategory : "Все";
-  const filtered = category === "Все" ? products : products.filter(product => product.category === category);
+  const sizes = [...new Set(products.flatMap(product => product.variants.filter(v => v.inStock).map(v => v.size)))];
+  const size = sizes.includes(selectedSize) ? selectedSize : "";
+  const filtered = filterProducts(products, category, query, size);
+  function resetFilters() {
+    setQuery("");
+    setSize("");
+    setCategory("Все");
+  }
   const count = cart.items.reduce((total, item) => total + item.quantity, 0);
   const openCart = () => { setPanel("cart"); setNotice(""); };
   const openProduct = (product: Product) => { setSelected(product); setPanel("product"); setNotice(""); };
@@ -33,6 +43,7 @@ export function useStorefront(shop: Shop, products: Product[], preview = false) 
   };
   return {
     cart, count, changeQuantity, categories, category, setCategory,
+    sizes, size, setSize, query, setQuery, resetFilters,
     filtered, selected, panel, notice, openProduct, openCart, closePanel, add,
   };
 }

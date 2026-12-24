@@ -93,12 +93,14 @@ func TestAuthPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	mux := NewRouter(pool, true)
-	const body = `{"name":"@Mila.Store","password":"test password"}`
+	const milaCredentials = `{"name":"@Mila.Store","password":"test password"}`
+	const veraCredentials = `{"name":"@Vera.Store","password":"another password"}`
+	const wrongVeraCredentials = `{"name":"@Vera.Store","password":"wrong password"}`
 	call := func(route, payload string, cookie *http.Cookie, status int) *httptest.ResponseRecorder {
 		t.Helper()
-		method := "POST"
+		method := http.MethodPost
 		if route == "me" {
-			method = "GET"
+			method = http.MethodGet
 		}
 		r := httptest.NewRequest(method, "/api/v1/auth/"+route, strings.NewReader(payload))
 		r.Header.Set("X-Harzha", "auth")
@@ -111,26 +113,96 @@ func TestAuthPostgres(t *testing.T) {
 		if w.Code != status {
 			t.Fatalf("%s: expected %d got %d", route, status, w.Code)
 		}
+		if cache := w.Header().Get("Cache-Control"); cache != "no-store" {
+			t.Fatalf("%s: expected Cache-Control: no-store, got %q", route, cache)
+		}
 		return w
 	}
-	call("me", "", nil, 401)
-	first := call("register", body, nil, 201)
-	c := first.Result().Cookies()[0]
-	if !c.HttpOnly || !c.Secure || c.SameSite != http.SameSiteLaxMode || c.MaxAge != 1209600 {
-		t.Fatal("session cookie attributes")
+	readSession := func(w *httptest.ResponseRecorder, maxAge int) *http.Cookie {
+		t.Helper()
+		cookies := w.Result().Cookies()
+		if len(cookies) != 1 {
+			t.Fatalf("expected one session cookie, got %d", len(cookies))
+		}
+		c := cookies[0]
+		if c.Name != "harzha_session" || c.Path != "/" || !c.HttpOnly || !c.Secure ||
+			c.SameSite != http.SameSiteLaxMode || c.MaxAge != maxAge || (c.Value == "") != (maxAge < 0) {
+			t.Fatal("unexpected session cookie attributes")
+		}
+		return c
 	}
-	var user account
-	if json.Unmarshal(first.Body.Bytes(), &user) != nil || user.Name != "mila.store" || user.ID == "" {
-		t.Fatal("missing account details")
+	type accountResponse struct {
+		Name    string `json:"name"`
+		OwnerID string `json:"ownerId"`
 	}
-	call("register", body, nil, 409)
-	call("login", strings.Replace(body, "test password", "bad password", 1), nil, 401)
-	login := call("login", body, c, 200)
-	call("me", "", c, 401)
-	next := login.Result().Cookies()[0]
-	if call("me", "", next, 200).Body.String() != first.Body.String() {
-		t.Fatal("different user after login")
+	readAccount := func(w *httptest.ResponseRecorder) accountResponse {
+		t.Helper()
+		var user accountResponse
+		if err := json.Unmarshal(w.Body.Bytes(), &user); err != nil || user.Name == "" || user.OwnerID == "" {
+			t.Fatal("missing account details")
+		}
+		return user
 	}
-	call("logout", "{}", next, 204)
-	call("me", "", next, 401)
+	checkAccount := func(w *httptest.ResponseRecorder, want accountResponse) {
+		t.Helper()
+		if got := readAccount(w); got != want {
+			t.Fatalf("expected account %v, got %v", want, got)
+		}
+	}
+	checkDenied := func(w *httptest.ResponseRecorder) {
+		t.Helper()
+		if w.Header().Get("Set-Cookie") != "" {
+			t.Fatal("rejected request changed the session cookie")
+		}
+		var response struct {
+			accountResponse
+			Error string `json:"error"`
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &response); err != nil || response.Error == "" || response.accountResponse != (accountResponse{}) {
+			t.Fatal("expected an error response without account details")
+		}
+	}
+	const sessionAge = 14 * 24 * 60 * 60
+
+	checkDenied(call("me", "", nil, http.StatusUnauthorized))
+	milaRegister := call("register", milaCredentials, nil, http.StatusCreated)
+	mila := readAccount(milaRegister)
+	milaSession := readSession(milaRegister, sessionAge)
+	veraRegister := call("register", veraCredentials, nil, http.StatusCreated)
+	vera := readAccount(veraRegister)
+	veraSession := readSession(veraRegister, sessionAge)
+	if mila.Name != "mila.store" || vera.Name != "vera.store" || mila.OwnerID == vera.OwnerID {
+		t.Fatal("registration must create distinct normalized accounts")
+	}
+	checkAccount(call("me", "", milaSession, http.StatusOK), mila)
+	checkAccount(call("me", "", veraSession, http.StatusOK), vera)
+
+	checkDenied(call("register", veraCredentials, milaSession, http.StatusConflict))
+	checkDenied(call("login", wrongVeraCredentials, milaSession, http.StatusUnauthorized))
+	checkAccount(call("me", "", milaSession, http.StatusOK), mila)
+	checkAccount(call("me", "", veraSession, http.StatusOK), vera)
+
+	milaLogin := call("login", milaCredentials, milaSession, http.StatusOK)
+	checkAccount(milaLogin, mila)
+	refreshedMilaSession := readSession(milaLogin, sessionAge)
+	checkDenied(call("me", "", milaSession, http.StatusUnauthorized))
+	checkAccount(call("me", "", refreshedMilaSession, http.StatusOK), mila)
+	checkAccount(call("me", "", veraSession, http.StatusOK), vera)
+
+	veraLogin := call("login", veraCredentials, refreshedMilaSession, http.StatusOK)
+	checkAccount(veraLogin, vera)
+	switchedSession := readSession(veraLogin, sessionAge)
+	checkDenied(call("me", "", refreshedMilaSession, http.StatusUnauthorized))
+	checkAccount(call("me", "", switchedSession, http.StatusOK), vera)
+	checkAccount(call("me", "", veraSession, http.StatusOK), vera)
+
+	newMilaLogin := call("login", milaCredentials, nil, http.StatusOK)
+	checkAccount(newMilaLogin, mila)
+	newMilaSession := readSession(newMilaLogin, sessionAge)
+	checkAccount(call("me", "", newMilaSession, http.StatusOK), mila)
+
+	readSession(call("logout", "{}", switchedSession, http.StatusNoContent), -1)
+	checkDenied(call("me", "", switchedSession, http.StatusUnauthorized))
+	checkAccount(call("me", "", veraSession, http.StatusOK), vera)
+	checkAccount(call("me", "", newMilaSession, http.StatusOK), mila)
 }

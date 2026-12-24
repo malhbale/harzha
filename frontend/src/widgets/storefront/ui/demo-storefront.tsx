@@ -1,6 +1,5 @@
 "use client";
 
-import "glisse/styles.css";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import "@fontsource/cormorant-garamond/500.css";
 import type { Appearance } from "@/shared/model/appearance";
@@ -9,6 +8,7 @@ import { ProductCard, type Product } from "@/entities/product";
 import { CartPanel } from "@/features/checkout";
 import { VariantPicker } from "@/features/select-variant";
 import { Sheet } from "@/shared/ui/sheet";
+import { matchingVariant } from "../model/filter";
 import { useFavorites } from "../model/use-favorites";
 import { useStorefront } from "../model/use-storefront";
 import { LookbookCover } from "./lookbook-cover";
@@ -28,6 +28,7 @@ export function DemoStorefront({ shop, products, initialTheme, appearance, previ
   const isolated = preview || unpublished;
   const {
     cart, count, changeQuantity, categories, category, setCategory,
+    sizes, size, setSize, query, setQuery, resetFilters,
     filtered, selected, panel, notice, openProduct, openCart, closePanel, add,
   } = useStorefront(shop, products, isolated);
   const favorites = useFavorites(shop.slug, !isolated);
@@ -39,6 +40,7 @@ export function DemoStorefront({ shop, products, initialTheme, appearance, previ
   const [savedOnly, setSavedOnly] = useState(false);
   const [delivery, setDelivery] = useState(false);
   const surface = useRef<HTMLElement>(null);
+  const search = useRef<HTMLInputElement>(null);
   const catalog = useRef<HTMLElement>(null);
   useEffect(() => { setAlternate(false); }, [appearance?.background]);
 
@@ -57,7 +59,7 @@ export function DemoStorefront({ shop, products, initialTheme, appearance, previ
   }
 
   function goToProducts() {
-    setCategory("Все");
+    resetFilters();
     setSavedOnly(false);
     requestAnimationFrame(() => {
       const target = catalog.current;
@@ -92,9 +94,24 @@ export function DemoStorefront({ shop, products, initialTheme, appearance, previ
       <section className={s.catalog} ref={catalog} aria-label={savedOnly ? "Избранное" : "Товары"}>
         {savedOnly ? <h1 className={s.title}>Избранное</h1> : <>
           {shop.description && <p className={s.description}>{shop.description}</p>}
+          {products.length > 0 && <div className={s.filters} role="search" aria-label="Фильтры каталога">
+            <label className={s.search}>
+              <ShopIcon name="search" />
+              <input ref={search} type="search" className="control" aria-label="Поиск по каталогу" placeholder="Поиск"
+                maxLength={100} value={query} onChange={event => setQuery(event.target.value)} />
+            </label>
+            {!!sizes.length && <select className="control" aria-label="Размер" value={size} onChange={event => setSize(event.target.value)}>
+              <option value="">Все размеры</option>
+              {sizes.map(name => <option key={name} value={name}>{name}</option>)}
+            </select>}
+          </div>}
           {categories.length > 0 && <div className={s.categories} role="group" aria-label="Категории товаров">
             {["Все", ...categories].map(name => <button key={name} className="option" aria-pressed={name === category}
               onClick={() => setCategory(name)}>{name === category && <ShopIcon name="check" size={16} />}{name}</button>)}
+          </div>}
+          {(query || size || category !== "Все") && <div className={s.result}>
+            <span role="status">Найдено товаров: {filtered.length}</span>
+            <button onClick={() => { resetFilters(); search.current?.focus(); }}>Сбросить фильтры</button>
           </div>}
         </>}
         <div className={s.grid}>
@@ -102,7 +119,7 @@ export function DemoStorefront({ shop, products, initialTheme, appearance, previ
             saved={favorites.ids.includes(product.id)} onSave={() => favorites.toggle(product.id)} onOpen={() => openProduct(product)} />)}
         </div>
         {!visible.length && <div className={s.empty} role="status">
-          <p>{savedOnly ? "Здесь появятся товары, которые вы отметите сердцем." : "В магазине пока нет товаров."}</p>
+          <p>{savedOnly ? "Здесь появятся товары, которые вы отметите сердцем." : products.length ? "По вашему запросу ничего не найдено. Измените запрос или сбросьте фильтры." : "В магазине пока нет товаров."}</p>
           {savedOnly && <button className="primary-button" onClick={goToProducts}>Все товары</button>}
         </div>}
       </section>
@@ -119,8 +136,10 @@ export function DemoStorefront({ shop, products, initialTheme, appearance, previ
       {(delivery || panel) && <Sheet title={title} onClose={() => { closePanel(); setDelivery(false); }}>
         {delivery && <p className={s.conditions}>{shop.deliveryInfo}</p>}
         {notice && <p role="status" className={s.notice}>{notice}</p>}
-        {panel === "product" && selected && <VariantPicker product={selected} onAdd={add} />}
-        {panel === "cart" && <CartPanel demo items={cart.items} products={products}
+        {panel === "product" && selected && <VariantPicker
+          preferredId={savedOnly ? undefined : matchingVariant(selected, query, size)?.id}
+          product={selected} onAdd={add} />}
+        {panel === "cart" && <CartPanel demo={!appearance || isolated} items={cart.items} products={products}
           shop={isolated ? { ...shop, whatsappPhone: undefined, telegramUsername: undefined } : shop} onChange={changeQuantity} />}
       </Sheet>}
     </div>

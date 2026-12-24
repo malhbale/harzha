@@ -7,14 +7,17 @@ import { store, cookieName, authRequest, readOwner, sessionCookie } from "@/enti
 
 import { messages, type Failure } from "./messages";
 
-export async function authenticate(register:boolean, _:string, form:FormData) {
-  const error = await attempt(register,form);
+export async function authenticate(register: boolean, form: FormData) {
+  const error = await attempt(register, form);
   if (!error) redirect("/dashboard");
-  // Native HTML submissions need a complete redirect even on failure.
-  if (!(await headers()).has("next-action")) {
-    redirect((register ? "/register" : "/login") + "?error=" + error);
-  }
   return messages[error];
+}
+
+// Submitting before hydration also needs a navigation on validation failure.
+export async function authenticateNative(register: boolean, form: FormData) {
+  const error = await attempt(register, form);
+  if (!error) redirect("/dashboard");
+  redirect((register ? "/register" : "/login") + "?error=" + error);
 }
 
 async function attempt(register:boolean,form:FormData):Promise<Failure | undefined> {

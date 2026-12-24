@@ -40,3 +40,17 @@ export function changeQuantity(items: CartItem[], variantId: string, quantity: n
     ? { ...item, quantity: Math.min(MAX_QUANTITY, quantity) }
     : item);
 }
+
+// Incoming checkout data is rejected as a whole, never repaired like a local cache.
+export function isCheckoutCart(value: unknown): value is CartItem[] {
+  if (!Array.isArray(value) || !value.length || value.length > MAX_LINES) return false;
+  const ids = new Set<string>();
+  for (const item of value) {
+    if (!item || typeof item !== "object" || Object.keys(item).length !== 2 ||
+      typeof item.variantId !== "string" || !item.variantId.trim() || item.variantId.length > 128 ||
+      ids.has(item.variantId) || !Number.isInteger(item.quantity) ||
+      item.quantity < 1 || item.quantity > MAX_QUANTITY) return false;
+    ids.add(item.variantId);
+  }
+  return true;
+}

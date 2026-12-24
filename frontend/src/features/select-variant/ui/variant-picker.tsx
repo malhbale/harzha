@@ -9,7 +9,7 @@ import s from "./variant-picker.module.css";
 interface Props {
   product: Product;
   onAdd: (variantId: string) => void;
-  preferredSize?: string;
+  preferredId?: string;
 }
 
 function Gallery({ product }: { product: Product }) {
@@ -26,9 +26,9 @@ function Gallery({ product }: { product: Product }) {
   </div>;
 }
 
-export function VariantPicker({ product, onAdd, preferredSize }: Props) {
+export function VariantPicker({ product, onAdd, preferredId }: Props) {
   const available = product.variants.filter(v => v.inStock);
-  const start = available.find(v => v.size === preferredSize) ?? available[0] ?? product.variants[0];
+  const start = product.variants.find(v => v.id === preferredId) ?? available[0] ?? product.variants[0];
   const [color, setColor] = useState(start?.color);
   const [size, setSize] = useState(start?.size);
   const colors = [...new Set(product.variants.map(v => v.color))];
@@ -66,7 +66,9 @@ export function VariantPicker({ product, onAdd, preferredSize }: Props) {
           {v.size}{v.id === selected?.id && <Icon name="check" size={16} />}
         </button>)}
       </div>
-      {!selected && <p role="status">{available.length ? `Размер ${size} недоступен для этого цвета. Выберите другой размер.` : "Нет в наличии"}</p>}
+      {!selected && <p role="status">{!available.length ? "Нет в наличии" : variants.some(v => v.inStock)
+        ? `Размер ${size} недоступен для этого цвета. Выберите другой размер.`
+        : "Этот цвет закончился. Выберите другой цвет."}</p>}
     </fieldset>
     <button className="primary-button" disabled={!selected} onClick={() => selected && onAdd(selected.id)}>В корзину</button>
   </section>;
