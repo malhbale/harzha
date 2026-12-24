@@ -31,8 +31,7 @@ const sections = {
   overview: { title: "Обзор", icon: "home" },
   inventory: { title: "Товары", icon: "products" },
   categories: { title: "Категории", icon: "category" },
-  design: { title: "Конструктор витрины", icon: "shop" },
-  archive: { title: "Архив", icon: "archive" },
+  design: { title: "Конструктор витрины", icon: "design" },
   settings: { title: "Настройки", icon: "settings" },
 } as const;
 type Section = keyof typeof sections;
@@ -60,7 +59,7 @@ export function Dashboard({ owner, initial }: { owner: string; initial: Catalog 
   const router = useRouter();
   const active = items.filter(item => matches(item, "live"));
   const alerts = items.filter(item => matches(item, "out"));
-  const listing = section === "overview" || section === "inventory" || section === "archive";
+  const listing = section === "overview" || section === "inventory";
   const busy = pending !== undefined;
   const path = "/" + owner;
 
@@ -78,11 +77,14 @@ export function Dashboard({ owner, initial }: { owner: string; initial: Catalog 
       if (!(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== "k" ||
           document.querySelector("dialog[open]") || search.current?.disabled) return;
       event.preventDefault();
-      search.current?.focus();
+      if (!listing) {
+        show("inventory");
+        requestAnimationFrame(() => search.current?.focus());
+      } else search.current?.focus();
     }
     window.addEventListener("keydown", shortcut);
     return () => window.removeEventListener("keydown", shortcut);
-  }, []);
+  }, [listing, section]);
 
   useEffect(() => {
     if (!copy && !publication) return;
@@ -119,9 +121,9 @@ export function Dashboard({ owner, initial }: { owner: string; initial: Catalog 
 
   function show(next: Section) {
     setPanel(undefined);
-    if (next === "overview" || next === "inventory" || next === "archive") {
+    if (next === "overview" || next === "inventory") {
       setQuery("");
-      setMode(next === "archive" ? "archive" : "all");
+      setMode("all");
       setResetKey(key => key + 1);
       setSelection(undefined);
       if (next === section) window.scrollTo(0, 0);
@@ -182,14 +184,17 @@ export function Dashboard({ owner, initial }: { owner: string; initial: Catalog 
           <span>{path}</span><Icon name="copy" size={15} />
         </button>
       </div>
-      <div className={styles.stats}>
+      {items.length ? <div className={styles.stats}>
         {widgets.map(key => <button key={key} type="button" className={styles.stat} disabled={busy} onClick={() => filter(key)}>
           <span className={styles.row}><span className={styles.round}><Icon name={metrics[key].icon} size={17} /></span>
             <Icon name="arrow" size={16} /></span>
           <span className={styles.count}><strong>{items.filter(item => matches(item, key)).length}</strong>
             <small>{metricLabel(key)}</small></span>
         </button>)}
-      </div>
+      </div> : <div className={styles.start}>
+        <h2>Начните с первого товара</h2>
+        <p>Укажите цену, загрузите фото и выберите «Показывать на витрине». Затем опубликуйте магазин.</p>
+      </div>}
     </div>
     <div className={styles.scene}><img src="/seller-shop.webp" alt="" /></div>
   </section>;
@@ -201,7 +206,7 @@ export function Dashboard({ owner, initial }: { owner: string; initial: Catalog 
           strokeWidth="2.5" strokeLinecap="round" aria-hidden="true"><path d="M5 6v13m14-14v13M5 13l14-4M10 4v5m4 6v5" /></svg></span>
         <span>harzha<b>.</b></span>
       </button>
-      <label className={`control ${styles.search}`}>
+      <label className={`control ${styles.search}`} hidden={!listing || editing}>
         <Icon name="search" size={20} />
         <input ref={search} type="search" value={query} disabled={busy || editing} maxLength={100}
           placeholder="Поиск по товарам" aria-label="Поиск по товарам" onChange={event => {
@@ -230,18 +235,20 @@ export function Dashboard({ owner, initial }: { owner: string; initial: Catalog 
     </header>
     <div className={styles.layout}>
       <nav className={styles.rail} aria-label="Разделы кабинета">
-        {(Object.keys(sections) as Section[]).filter(key => key !== "settings").map(key => {
+        {(Object.keys(sections) as Section[]).map(key => {
           const item = sections[key];
           const selected = listing && editing ? key === "inventory" : section === key;
           return <button key={key} type="button" aria-current={selected ? "page" : undefined}
-            aria-label={key === "design" && dirty ? "Конструктор витрины, есть несохранённые изменения" : item.title} disabled={busy || (editing && (key === "overview" || key === "archive"))}
+            aria-label={key === "design" ? `Дизайн — ${item.title}${dirty ? ", есть несохранённые изменения" : ""}` : item.title}
+            disabled={busy || (editing && key === "overview")}
             onClick={() => show(key)}>
             <Icon name={item.icon} />
+            <span>{key === "design" ? "Дизайн" : item.title}</span>
             {key === "design" && dirty && <span className={styles.unsaved}><span className="sr-only">Есть несохранённые изменения</span></span>}
           </button>;
         })}
-        <button type="button" disabled={busy} className={styles.help} aria-label="Подсказки" onClick={() => setPanel("help")}><Icon name="help" /></button>
-        <button type="button" disabled={busy} className={styles.config} aria-label="Виджеты обзора" onClick={() => setPanel("widgets")}><Icon name="gear" /></button>
+        <button type="button" disabled={busy} className={styles.help} aria-label="Подсказки" onClick={() => setPanel("help")}><Icon name="help" />Подсказки</button>
+        <button type="button" disabled={busy} className={styles.config} aria-label="Виджеты обзора" onClick={() => setPanel("widgets")}><Icon name="gear" />Виджеты</button>
       </nav>
       <main className={styles.workspace} ref={workspace} tabIndex={-1} aria-label={sections[section].title}>
         {!panel && <Feedback error={errorFor("publish") || (copy?.error ? copy.message : undefined)} success={copy?.message || publication} />}
@@ -251,10 +258,7 @@ export function Dashboard({ owner, initial }: { owner: string; initial: Catalog 
         <div className={styles.products} hidden={!listing}>
           <Inventory items={items} categories={categories} published={published} error={errorFor("save", "archive", "delete", "draft", "stock", "duplicate")}
             busy={busy} send={send} clearError={clearError} hero={section === "overview" ? hero : null}
-            query={query} setQuery={setQuery} mode={mode} setMode={next => {
-              if (section === "archive" && next !== "archive") setSection("inventory");
-              setMode(next);
-            }} selection={selection} onEditing={setEditing} resetKey={resetKey} />
+            query={query} setQuery={setQuery} mode={mode} setMode={setMode} selection={selection} onEditing={setEditing} resetKey={resetKey} />
         </div>
         {visited.includes("categories") && <div hidden={section !== "categories"}>
           <Categories categories={categories} items={items} send={send} busy={busy} saving={pending === "category"}
@@ -275,7 +279,7 @@ export function Dashboard({ owner, initial }: { owner: string; initial: Catalog 
         <p>Instagram · @{owner}</p>
         <a href="/">Главная Harzha</a>
         <button onClick={() => show("settings")}><Icon name="settings" />Настройки магазина</button>
-        <button onClick={() => show("design")}><Icon name="shop" />Конструктор витрины</button>
+        <button onClick={() => show("design")}><Icon name="design" />Конструктор витрины</button>
         <button onClick={() => setPanel("publish")}><Icon name="external" />{publicationAction}</button>
         <button onClick={copyLink}><Icon name="copy" />Скопировать адрес</button>
         <Feedback error={copy?.error ? copy.message : undefined} success={copy?.message} />
@@ -305,8 +309,8 @@ export function Dashboard({ owner, initial }: { owner: string; initial: Catalog 
       </>}
       {panel === "help" && <>
         <p>Добавьте товар, загрузите фото и укажите цену. Черновики видны только вам.</p>
-        <p>У готовых товаров включите «Показывать на витрине». Опубликуйте магазин через профиль и скопируйте ссылку для Instagram.</p>
-        <p>Нажмите на показатель в обзоре, чтобы отфильтровать товары. В уведомлениях собраны товары, которых нет в наличии.</p>
+        <p>У готовых товаров включите «Показывать на витрине». Оформите витрину в разделе «Дизайн». Опубликуйте магазин через профиль и скопируйте ссылку для Instagram.</p>
+        <p>Нажмите на показатель в обзоре, чтобы отфильтровать товары. Архив находится в разделе «Товары». В уведомлениях собраны товары, которых нет в наличии.</p>
       </>}
       {panel === "widgets" && <WidgetForm chosen={widgets} label={metricLabel} apply={next => {
         setWidgets(next);

@@ -89,7 +89,7 @@ export function ProductEditor({ item, currentCategory = "", categories, busy, er
           <h3 id="product-details-title">О товаре</h3>
           <div className={styles.fields}>
             <label>Название
-              <input className="control" name="title" placeholder="Настольная лампа" defaultValue={item?.title} maxLength={100} required />
+              <input className="control" name="title" placeholder="Льняная рубашка" defaultValue={item?.title} maxLength={100} required />
             </label>
             <label>Цена, ₽
               <input className="control" name="price" placeholder="3900" inputMode="decimal" defaultValue={item ? item.priceKopecks / 100 : ""} required />
@@ -110,16 +110,16 @@ export function ProductEditor({ item, currentCategory = "", categories, busy, er
 
       <section className={styles.panel} aria-labelledby="product-variants-title">
         <h3 id="product-variants-title">Варианты товара</h3>
-        <p className={styles.hint}>На витрине эти поля подписаны «Цвет» и «Размер». Для размера можно указать объём, например 30 мл. Если у товара один вариант, пустые поля получат значения «Основной» и «Единый».</p>
+        <p className={styles.hint}>Добавьте отдельный вариант для каждого сочетания цвета и размера. Для одного варианта можно оставить поля пустыми — на витрине появятся «Основной» и «Единый».</p>
         <div className={styles.variants} ref={variantList}>
           {variants.map((variant, index) => <fieldset className={styles.variant} key={variant.id}>
             <legend>Вариант {index + 1}</legend>
             <div className={styles.variantFields}>
-              <label>Цвет или исполнение
+              <label>Цвет
                 <input className="control" name="color" placeholder="Например, белый" defaultValue={variant.color} maxLength={40} required={variants.length > 1} />
               </label>
-              <label>Размер или значение
-                <input className="control" name="size" placeholder="M, 30 мл, 20 × 30 см" defaultValue={variant.size} maxLength={24} required={variants.length > 1} />
+              <label>Размер
+                <input className="control" name="size" placeholder="Например, M" defaultValue={variant.size} maxLength={24} required={variants.length > 1} />
               </label>
               <SwatchField initial={variant.swatch} variant={index + 1} />
             </div>
@@ -204,7 +204,7 @@ function CategoryField({ selected, categories, unavailable, selectRef, onSelect 
         : selected.length > 15 && <p className={`${styles.hint} ${styles.categoryName}`} aria-hidden="true">{selected}</p>}
     </>}
     {!selected && <label>{hasChoices ? "Название новой категории" : "Категория"}
-      <input className="control" name="category" placeholder="Для дома" maxLength={48} required value={custom}
+      <input className="control" name="category" placeholder="Рубашки" maxLength={48} required value={custom}
         onChange={event => setCustom(event.target.value)} />
     </label>}
   </>;
@@ -214,12 +214,14 @@ function SwatchField({ initial = "", variant }: { initial?: string; variant: num
   const [swatch, setSwatch] = useState(initial);
   const valid = HEX_COLOR.test(swatch);
   return <div className={styles.swatch}>
-    <label>Образец HEX
+    <label>Образец цвета (HEX)
       <input className="control" name="swatch" value={swatch} placeholder="#E9DED0"
+        aria-invalid={!!swatch && !valid} aria-describedby={swatch && !valid ? `swatch-error-${variant}` : undefined}
         maxLength={7} pattern="#[0-9A-Fa-f]{6}" title="Введите # и шесть цифр или букв от A до F"
         onChange={event => setSwatch(event.target.value)} autoCapitalize="characters" spellCheck={false} />
     </label>
     <input className="control" type="color" value={valid ? swatch : "#e9ded0"}
       onChange={event => setSwatch(event.target.value.toUpperCase())} aria-label={`Выбрать образец цвета для варианта ${variant}`} />
+    {swatch && !valid && <small id={`swatch-error-${variant}`} role="alert">Введите # и шесть цифр или букв A–F.</small>}
   </div>;
 }

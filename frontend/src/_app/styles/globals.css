@@ -95,6 +95,7 @@ a { text-underline-offset: .2em; }
   font-weight: 500;
   line-height: 1.5;
 }
+.control, .control > input { transition-property: border-color, box-shadow; }
 .control:focus-within { outline: 2px solid var(--focus); outline-offset: 3px; }
 .control:where(label, div) {
   display: flex;

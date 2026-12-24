@@ -245,7 +245,7 @@ export function Inventory({
   if (mode === "stock") modes.push(["stock", "В наличии"]);
   modes.push(["archive", "Архив"]);
 
-  return <div className={styles.layout}>
+  return <div className={styles.layout} data-empty={!items.length}>
     <div className={styles.center}>
       {hero}
       <section id="seller-products" className={styles.catalog} aria-labelledby="seller-products-title">
@@ -288,8 +288,8 @@ export function Inventory({
           </li>)}
         </ul> : <div className={styles.empty}>
           <Icon name={mode === "archive" ? "archive" : "products"} size={28} />
-          <p>{!items.length ? "Добавьте первый товар" : search || category ? "Ничего не найдено"
-            : mode === "archive" ? "Архив пуст" : "В этом списке пока нет товаров"}</p>
+          <p>{search || category ? "Ничего не найдено"
+            : mode === "archive" ? "Архив пуст" : mode === "all" ? "Здесь появятся ваши товары" : "В этом списке пока нет товаров"}</p>
         </div>}
         <div className={styles.pagination}>
           <p role="status">{rows.length > 0 && `${start + 1}–${start + shown.length} из ${rows.length}`}{category && ` · ${category}`}</p>

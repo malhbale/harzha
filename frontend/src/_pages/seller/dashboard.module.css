@@ -103,9 +103,61 @@
 
 .danger, .danger:not(:disabled):hover { color: var(--error); }
 
-.designer { gap: clamp(16px, 2.5vw, 28px); }
+.designer {
+  gap: clamp(16px, 2.5vw, 28px);
+  scroll-margin-block-start: 12px;
+}
+
 .designForm, .designForm > fieldset { min-width: 0; }
-.previewJump { justify-self: start; }
+
+.viewSwitch {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  position: sticky;
+  top: 8px;
+  z-index: 4;
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--canvas);
+  box-shadow: var(--pressed);
+}
+
+.viewSwitch button { min-width: 0; padding-inline: 5px; }
+.viewSwitch button svg { flex: none; }
+
+.appearanceActions {
+  position: sticky;
+  bottom: calc(var(--nav-clearance, 0px) + 8px);
+  z-index: 4;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 16px;
+  padding: 10px 12px;
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--raised);
+}
+
+.saveActions { display: flex; flex-wrap: wrap; gap: 8px; }
+.saveActions .actionDetail { margin-inline-start: -4px; }
+.appearanceActions button[aria-disabled=true]:not([aria-busy=true]) {
+  color: var(--muted);
+  background: var(--inset);
+  box-shadow: var(--pressed);
+  cursor: not-allowed;
+}
+.appearanceActions button[aria-busy=true] { cursor: progress; }
+.appearanceStatus { font-size: .875rem; color: var(--muted); }
+
+.designForm :is(button,input):focus {
+  scroll-margin-block: 84px calc(var(--nav-clearance, 0px) + 168px);
+}
 
 .cover {
   width: 100%;
@@ -181,10 +233,13 @@
 
 .colorFields {
   display: grid;
-  grid-template-columns: auto minmax(0, 9.5rem);
-  align-items: end;
+  grid-template-columns: max-content minmax(0, 13rem);
+  align-items: start;
   gap: 12px;
 }
+
+.designLabel { font-size: 1rem; font-weight: 750; }
+.designLabel:not(:first-of-type) { border-top: 1px solid var(--line); padding-top: 12px; }
 
 .accentDot {
   width: 16px;
@@ -211,16 +266,13 @@
 
 .screen {
   width: min(100%, 390px);
-  height: clamp(430px, 70dvh, 680px);
+  height: clamp(320px, 70dvh, 680px);
   overflow: auto;
-  overscroll-behavior: contain;
   border: 4px solid var(--surface);
   border-radius: var(--panel);
   background: var(--canvas);
   box-shadow: var(--raised);
 }
-
-.preview .previewJump { justify-self: center; }
 
 @media (min-width: 640px) {
   .inlineForm, .categoryRow { grid-template-columns: minmax(0, 1fr) auto; }
@@ -228,8 +280,46 @@
   .categoryEditor .field { width: min(100%, 440px); }
 }
 
+@media (width < 1080px) {
+  .designer[data-view=preview] .designForm,
+  .designer[data-view=edit] .preview { display: none; }
+  .preview { padding: clamp(6px, 2.2vw, 16px); }
+  .preview > h2 { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); }
+  .appearanceActions { display: grid; grid-template-columns: minmax(0, 1fr); padding: 8px; }
+  .saveActions { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 112px), 1fr)); }
+  .saveActions button { min-width: 0; min-height: 44px; padding: 8px 4px; }
+  .saveActions .actionDetail { display: none; }
+}
+
+@media (300px <= width < 1080px) and (height > 480px) {
+  .designer[data-view=preview] {
+    height: min(calc(100dvh - var(--nav-clearance, 0px) - 24px), 56rem);
+    grid-template-rows: auto minmax(0, 1fr) auto;
+  }
+
+  .designer[data-view=preview] .preview {
+    align-self: stretch;
+    grid-template-rows: minmax(0, 1fr);
+  }
+
+  .designer[data-view=preview] .screen {
+    height: 100%;
+    scroll-padding-block: 8px;
+  }
+}
+
 @media (min-width: 1080px) {
-  .designer { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .designer { grid-template-columns: minmax(0, 1fr) minmax(390px, .9fr); }
   .preview { position: sticky; top: 24px; }
-  .previewJump { display: none; }
+  .screen { height: clamp(280px, calc(100dvh - 260px), 680px); }
+  .viewSwitch { display: none; }
+  .appearanceActions { grid-column: 1; padding-inline: 16px; }
+}
+
+@media (width < 370px) {
+  .viewSwitch button svg { display: none; }
+}
+
+@media (max-height: 480px), (width < 300px) {
+  .viewSwitch, .appearanceActions, .preview { position: static; }
 }

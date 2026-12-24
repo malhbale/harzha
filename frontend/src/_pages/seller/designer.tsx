@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { Product } from "@/entities/product";
 import { sellerShop } from "@/entities/shop";
 import type { Accent, Appearance, ShopSettings } from "@/shared/model/appearance";
@@ -60,8 +60,12 @@ export function Designer({ owner, products, saved, settings, send, busy, saving,
   const [accentDraft, setAccent] = useState<Accent>();
   const [warning, setWarning] = useState<ImageSlot>();
   const [success, setSuccess] = useState(false);
-  const previewHeading = useRef<HTMLHeadingElement>(null);
-  const editorHeading = useRef<HTMLHeadingElement>(null);
+  const [view, setView] = useState<"edit" | "preview">("edit");
+  const designer = useRef<HTMLDivElement>(null);
+  const saveButton = useRef<HTMLButtonElement>(null);
+  const formElement = useRef<HTMLFormElement>(null);
+  const viewSwitch = useRef<HTMLDivElement>(null);
+  const actionBar = useRef<HTMLDivElement>(null);
   const defaultTitle = saved.headline ?? "Новый сезон";
   const headline = title ?? defaultTitle;
   const hex = color ?? saved.background;
@@ -79,6 +83,52 @@ export function Designer({ owner, products, saved, settings, send, busy, saving,
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
   }, [changed, setDirty]);
+
+  const revealField = useCallback(() => {
+    const active = document.activeElement;
+    if (!(active instanceof HTMLElement) || !formElement.current?.contains(active)) return;
+    const bounds = (active.closest("label") ?? active).getBoundingClientRect();
+    const viewport = window.visualViewport;
+    const viewportTop = viewport?.offsetTop ?? 0;
+    const viewportBottom = viewportTop + (viewport?.height ?? window.innerHeight);
+    const switchBounds = viewSwitch.current?.getBoundingClientRect();
+    const actionBounds = actionBar.current?.getBoundingClientRect();
+    const top = Math.max(viewportTop, switchBounds?.bottom ?? 0) + 8;
+    const bottom = Math.min(viewportBottom, actionBounds?.top ?? viewportBottom) - 8;
+
+    if (bottom - top < bounds.height) return;
+    let targetBottom = bounds.bottom;
+    if (active.getAttribute("aria-invalid") === "true") {
+      const descriptions = active.getAttribute("aria-describedby")?.split(/\s+/) ?? [];
+      for (const id of descriptions) {
+        const descriptionBottom = document.getElementById(id)?.getBoundingClientRect().bottom ?? targetBottom;
+        if (descriptionBottom - bounds.top <= bottom - top) {
+          targetBottom = Math.max(targetBottom, descriptionBottom);
+        }
+      }
+    }
+
+    if (targetBottom > bottom) window.scrollBy(0, targetBottom - bottom);
+    else if (bounds.top < top) window.scrollBy(0, bounds.top - top);
+  }, []);
+
+  useEffect(() => {
+    const observer = new ResizeObserver(revealField);
+    if (actionBar.current) observer.observe(actionBar.current);
+    if (viewSwitch.current) observer.observe(viewSwitch.current);
+    const viewport = window.visualViewport;
+    viewport?.addEventListener("resize", revealField);
+    return () => {
+      observer.disconnect();
+      viewport?.removeEventListener("resize", revealField);
+    };
+  }, [revealField]);
+
+  useEffect(() => {
+    if (valid && !warning) return;
+    const frame = requestAnimationFrame(revealField);
+    return () => cancelAnimationFrame(frame);
+  }, [valid, warning, revealField]);
 
   function clearMessages() {
     clearError();
@@ -109,9 +159,10 @@ export function Designer({ owner, products, saved, settings, send, busy, saving,
     }
   }
 
-  function jumpTo(target: HTMLHeadingElement | null) {
-    target?.focus({ preventScroll: true });
-    target?.scrollIntoView({ block: "start" });
+  function show(next: typeof view) {
+    if (view === next) return;
+    setView(next);
+    requestAnimationFrame(() => designer.current?.scrollIntoView({ block: "start" }));
   }
 
   function upload(slot: ImageSlot) {
@@ -122,12 +173,14 @@ export function Designer({ owner, products, saved, settings, send, busy, saving,
         <label className={`secondary-button ${styles.upload}`} data-disabled={busy}>
           <Icon name="upload" size={18} /> {image.src ? "Заменить" : "Загрузить"} {label}
           <input type="file" accept="image/jpeg,image/png,image/webp" disabled={busy}
-            aria-invalid={warning === slot} aria-describedby={slot + "-upload-help"} onChange={event => {
+              aria-invalid={warning === slot}
+              aria-describedby={slot + "-upload-help" + (warning === slot ? " " + slot + "-upload-error" : "")}
+              onChange={event => {
               const file = event.target.files?.[0];
               if (!file) return;
               event.target.value = "";
               clearMessages();
-              if (file.size > 8 * 1024 * 1024 || !["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
+              if (!file.size || file.size > 8 * 1024 * 1024 || !["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
                 setWarning(slot);
                 return;
               }
@@ -140,21 +193,32 @@ export function Designer({ owner, products, saved, settings, send, busy, saving,
         </button>}
       </div>
       <p className={styles.muted} id={slot + "-upload-help"}>JPG, PNG или WebP до 8 МБ.</p>
-      {warning === slot && <Feedback error="Выберите изображение в формате JPG, PNG или WebP размером до 8 МБ." />}
+      {warning === slot && <div id={slot + "-upload-error"}>
+        <Feedback error="Выберите изображение в формате JPG, PNG или WebP размером до 8 МБ." />
+      </div>}
     </>;
   }
 
-  return <div className={styles.designer}>
-    <button className={`secondary-button ${styles.previewJump}`} type="button" onClick={() => jumpTo(previewHeading.current)}>
-      <Icon name="phone" size={18} /> К предпросмотру
-    </button>
-    <form className={styles.designForm} onSubmit={event => {
+  const status = success ? "Оформление сохранено." : !valid ? "Исправьте код цвета (HEX)."
+    : warning ? "Проверьте выбранное изображение." : changed ? "Есть несохранённые изменения" : "Все изменения сохранены";
+
+  return <div ref={designer} className={styles.designer} data-view={view}>
+    <div ref={viewSwitch} className={styles.viewSwitch} role="group" aria-label="Режим конструктора">
+      <button className="option" type="button" aria-controls="appearance-form" aria-pressed={view === "edit"} onClick={() => show("edit")}>
+        <Icon name="edit" size={18} /> Оформление
+      </button>
+      <button className="option" type="button" aria-controls="appearance-preview" aria-pressed={view === "preview"} onClick={() => show("preview")}>
+        <Icon name="phone" size={18} /> Предпросмотр
+      </button>
+    </div>
+    <form id="appearance-form" ref={formElement} className={styles.designForm}
+      onFocus={() => requestAnimationFrame(revealField)} onSubmit={event => {
       event.preventDefault();
-      if (changed && valid && !warning) void save();
+      if (!busy && changed && valid && !warning) void save();
     }}>
       <fieldset disabled={busy}>
         <section className={styles.panel} aria-labelledby="cover-title">
-          <h2 id="cover-title" ref={editorHeading} tabIndex={-1}>Обложка магазина</h2>
+          <h2 id="cover-title">Обложка магазина</h2>
           <img className={styles.cover} src={cover.src ?? defaultCover} alt="" />
           {upload("cover")}
           <label className={styles.field}>Заголовок обложки
@@ -170,7 +234,8 @@ export function Designer({ owner, products, saved, settings, send, busy, saving,
           </div>
         </section>
         <section className={styles.panel} aria-labelledby="background-title">
-          <h2 id="background-title">Цвет фона</h2>
+          <h2 id="background-title">Цвета витрины</h2>
+          <h3 className={styles.designLabel}>Фон страницы</h3>
           <div className={styles.palette} role="group" aria-label="Готовые цвета фона">
             {palette.map(([value, name]) => <button key={value} type="button" className={styles.swatch}
               style={{ backgroundColor: value }} title={name} aria-label={name} aria-pressed={valid && background === value}
@@ -179,11 +244,11 @@ export function Designer({ owner, products, saved, settings, send, busy, saving,
             </button>)}
           </div>
           <div className={styles.colorFields}>
-            <label title="Выбрать цвет">
-              <span className="sr-only">Выбрать цвет фона</span>
-              <input className="control" type="color" value={background} onChange={event => { clearMessages(); setColor(event.target.value); }} />
+            <label className={styles.field}>Свой цвет
+              <input className="control" type="color" aria-label="Выбрать цвет фона" value={background}
+                onChange={event => { clearMessages(); setColor(event.target.value); }} />
             </label>
-            <label className={styles.field}>Цвет в HEX
+            <label className={styles.field}>Код цвета (HEX)
               <input className="control" type="text" aria-invalid={!valid} aria-describedby={valid ? undefined : "background-error"}
                 value={hex} maxLength={7} spellCheck={false} onChange={event => {
                   clearMessages();
@@ -191,11 +256,9 @@ export function Designer({ owner, products, saved, settings, send, busy, saving,
                 }} />
             </label>
           </div>
-          {!valid && <p className="feedback" role="alert" id="background-error">Введите шесть цифр или букв A–F после #.</p>}
-        </section>
-        <section className={styles.panel} aria-labelledby="accent-title">
-          <h2 id="accent-title">Акцент витрины</h2>
-          <p className={styles.muted}>Цвет кнопок, ссылок и выбранных элементов на витрине.</p>
+          {!valid && <p className="feedback" role="alert" id="background-error">Введите шесть цифр или букв A–F после #, например #F7F6F2.</p>}
+          <h3 className={styles.designLabel}>Акцент</h3>
+          <p className={styles.muted}>Цвет кнопок, ссылок и отметок выбора.</p>
           <div className={styles.actions} role="group" aria-label="Цвет акцента">
             {accents.map(({ value, label }) => <button type="button" className="option" key={value}
               aria-pressed={accent === value} onClick={() => { clearMessages(); setAccent(value); }}>
@@ -209,27 +272,30 @@ export function Designer({ owner, products, saved, settings, send, busy, saving,
             setAccent("coral");
           }}>Сбросить акцент</button>}
         </section>
-        <div className={styles.formFooter}>
-          <div className={styles.actions}>
-            <button type="submit" className="primary-button" disabled={!changed || !valid || !!warning} aria-busy={saving}>
-              {!saving && <Icon name="check" size={18} />}
-              {saving ? "Сохраняем…" : "Сохранить оформление"}
-            </button>
-            {changed && <button type="button" className="secondary-button" onClick={reset}>Отменить изменения</button>}
-          </div>
-          <Feedback error={error} success={success ? "Оформление сохранено." : undefined} />
-        </div>
       </fieldset>
     </form>
-    <section className={styles.preview} aria-labelledby="preview-title">
-      <h2 id="preview-title" ref={previewHeading} tabIndex={-1}><Icon name="phone" size={20} /> Предпросмотр</h2>
+    <section id="appearance-preview" className={styles.preview} aria-labelledby="preview-title">
+      <h2 id="preview-title"><Icon name="phone" size={20} /> Предпросмотр</h2>
       <div className={styles.screen} tabIndex={0} role="region" aria-label="Прокручиваемая витрина">
         <Storefront preview shop={sellerShop(owner, settings)} products={products}
           appearance={{ cover: cover.src, logo: logo.src, headline, background, accent }} />
       </div>
-      <button className={`secondary-button ${styles.previewJump}`} type="button" onClick={() => jumpTo(editorHeading.current)}>
-        К настройкам оформления
-      </button>
     </section>
+    <div ref={actionBar} className={styles.appearanceActions}>
+      <div className={styles.appearanceStatus}>
+        {error ? <Feedback error={error} /> : <p role="status">{status}</p>}
+      </div>
+      <div className={styles.saveActions}>
+        <button ref={saveButton} type="submit" form="appearance-form" className="primary-button"
+          aria-label={saving ? "Сохраняем оформление" : "Сохранить оформление"} aria-disabled={busy || !changed || !valid || !!warning}
+          aria-busy={saving}>
+          {saving ? "Сохраняем…" : <>Сохранить<span className={styles.actionDetail}>оформление</span></>}
+        </button>
+        {changed && <button type="button" className="secondary-button" aria-label="Отменить изменения" disabled={busy} onClick={() => {
+          saveButton.current?.focus({ preventScroll: true });
+          reset();
+        }}>Отменить<span className={styles.actionDetail}>изменения</span></button>}
+      </div>
+    </div>
   </div>;
 }
