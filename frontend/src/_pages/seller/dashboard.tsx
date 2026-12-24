@@ -194,83 +194,81 @@ export function Dashboard({ owner, initial }: { owner: string; initial: Catalog 
     <div className={styles.scene}><img src="/seller-shop.webp" alt="" /></div>
   </section>;
 
-  return <div className={styles.canvas}>
-    <div className={styles.dashboard}>
-      <header className={styles.top}>
-        <button type="button" className={styles.brand} aria-label="Harzha, обзор" disabled={busy || editing} onClick={() => show("overview")}>
-          <span className={styles.mark}><svg viewBox="0 0 24 24" width="26" height="26" stroke="currentColor"
-            strokeWidth="2.5" strokeLinecap="round" aria-hidden="true"><path d="M5 6v13m14-14v13M5 13l14-4M10 4v5m4 6v5" /></svg></span>
-          <span>harzha<b>.</b></span>
-        </button>
-        <label className={styles.search}>
-          <Icon name="search" size={20} />
-          <input ref={search} type="search" value={query} disabled={busy || editing} maxLength={100}
-            placeholder="Поиск по товарам" aria-label="Поиск по товарам" onChange={event => {
-              if (!listing) show("inventory");
-              setQuery(event.target.value);
-            }} />
-          <kbd>⌘ K</kbd>
-        </label>
-        <div className={styles.tools}>
-          {published
-            ? <a className={styles.open} href={path} target="_blank" rel="noopener" aria-label="Открыть витрину" title="Открыть витрину">
-              <Icon name="external" size={20} /><span>Открыть витрину</span>
-            </a>
-            : <button type="button" className={styles.open} disabled={busy} aria-label={publicationAction} title={publicationAction}
-              onClick={() => setPanel("publish")}><Icon name="shop" size={20} /><span>Опубликовать</span></button>}
-          <ThemeToggle />
-          <button type="button" className={styles.alert} data-badge={!!alerts.length} aria-label="Уведомления"
-            title="Уведомления" disabled={busy} onClick={() => setPanel("alerts")}><Icon name="bell" size={20} /></button>
-        </div>
-        <button type="button" className={styles.account} aria-label="Профиль магазина" title="Профиль магазина"
-          disabled={busy} onClick={() => setPanel("profile")}>
-          <span className={styles.avatar} aria-hidden="true"><ShopLogo name={owner} src={appearance.logo} /></span>
-          <span><b>{owner.replace(/[._]+/g, " ").trim() || owner}</b><small>@{owner}</small></span>
-          <Icon name="down" size={16} />
-        </button>
-      </header>
-      <div className={styles.layout}>
-        <nav className={styles.rail} aria-label="Разделы кабинета">
-          {(Object.keys(sections) as Section[]).filter(key => key !== "settings").map(key => {
-            const item = sections[key];
-            const selected = listing && editing ? key === "inventory" : section === key;
-            return <button key={key} type="button" aria-current={selected ? "page" : undefined}
-              aria-label={key === "design" && dirty ? "Конструктор витрины, есть несохранённые изменения" : item.title} disabled={busy || (editing && (key === "overview" || key === "archive"))}
-              onClick={() => show(key)}>
-              <Icon name={item.icon} />
-              {key === "design" && dirty && <span className={styles.unsaved}><span className="sr-only">Есть несохранённые изменения</span></span>}
-            </button>;
-          })}
-          <button type="button" disabled={busy} className={styles.help} aria-label="Подсказки" onClick={() => setPanel("help")}><Icon name="help" /></button>
-          <button type="button" disabled={busy} className={styles.config} aria-label="Виджеты обзора" onClick={() => setPanel("widgets")}><Icon name="gear" /></button>
-        </nav>
-        <main className={styles.workspace} ref={workspace} tabIndex={-1} aria-label={sections[section].title}>
-          {!panel && <Feedback error={errorFor("publish") || (copy?.error ? copy.message : undefined)} success={copy?.message || publication} />}
-          {(section !== "overview" || editing) && <h1 className={listing ? "sr-only" : styles.heading}>
-            {listing && editing ? "Товары" : sections[section].title}
-          </h1>}
-          <div className={styles.products} hidden={!listing}>
-            <Inventory items={items} categories={categories} published={published} error={errorFor("save", "archive", "delete", "draft", "stock", "duplicate")}
-              busy={busy} send={send} clearError={clearError} hero={section === "overview" ? hero : null}
-              query={query} setQuery={setQuery} mode={mode} setMode={next => {
-                if (section === "archive" && next !== "archive") setSection("inventory");
-                setMode(next);
-              }} selection={selection} onEditing={setEditing} resetKey={resetKey} />
-          </div>
-          {visited.includes("categories") && <div hidden={section !== "categories"}>
-            <Categories categories={categories} items={items} send={send} busy={busy} saving={pending === "category"}
-              error={errorFor("category")} clearError={clearError} />
-          </div>}
-          {visited.includes("design") && <div hidden={section !== "design"}>
-            <Designer owner={owner} products={active} saved={appearance} settings={settings} send={send} busy={busy}
-              saving={pending === "appearance"} error={errorFor("appearance")} setDirty={setDirty} clearError={clearError} />
-          </div>}
-          {visited.includes("settings") && <div hidden={section !== "settings"}>
-            <Settings saved={settings} send={send} busy={busy} saving={pending === "settings"}
-              error={errorFor("settings")} clearError={clearError} />
-          </div>}
-        </main>
+  return <div className={styles.dashboard}>
+    <header className={styles.top}>
+      <button type="button" className={styles.brand} aria-label="Harzha, обзор" disabled={busy || editing} onClick={() => show("overview")}>
+        <span className={styles.mark}><svg viewBox="0 0 24 24" width="26" height="26" stroke="currentColor"
+          strokeWidth="2.5" strokeLinecap="round" aria-hidden="true"><path d="M5 6v13m14-14v13M5 13l14-4M10 4v5m4 6v5" /></svg></span>
+        <span>harzha<b>.</b></span>
+      </button>
+      <label className={styles.search}>
+        <Icon name="search" size={20} />
+        <input ref={search} type="search" value={query} disabled={busy || editing} maxLength={100}
+          placeholder="Поиск по товарам" aria-label="Поиск по товарам" onChange={event => {
+            if (!listing) show("inventory");
+            setQuery(event.target.value);
+          }} />
+        <kbd>⌘ K</kbd>
+      </label>
+      <div className={styles.tools}>
+        {published
+          ? <a className={styles.open} href={path} target="_blank" rel="noopener" aria-label="Открыть витрину" title="Открыть витрину">
+            <Icon name="external" size={20} /><span>Открыть витрину</span>
+          </a>
+          : <button type="button" className={styles.open} disabled={busy} aria-label={publicationAction} title={publicationAction}
+            onClick={() => setPanel("publish")}><Icon name="shop" size={20} /><span>Опубликовать</span></button>}
+        <ThemeToggle />
+        <button type="button" className={styles.alert} data-badge={!!alerts.length} aria-label="Уведомления"
+          title="Уведомления" disabled={busy} onClick={() => setPanel("alerts")}><Icon name="bell" size={20} /></button>
       </div>
+      <button type="button" className={styles.account} aria-label="Профиль магазина" title="Профиль магазина"
+        disabled={busy} onClick={() => setPanel("profile")}>
+        <span className={styles.avatar} aria-hidden="true"><ShopLogo name={owner} src={appearance.logo} /></span>
+        <span><b>{owner.replace(/[._]+/g, " ").trim() || owner}</b><small>@{owner}</small></span>
+        <Icon name="down" size={16} />
+      </button>
+    </header>
+    <div className={styles.layout}>
+      <nav className={styles.rail} aria-label="Разделы кабинета">
+        {(Object.keys(sections) as Section[]).filter(key => key !== "settings").map(key => {
+          const item = sections[key];
+          const selected = listing && editing ? key === "inventory" : section === key;
+          return <button key={key} type="button" aria-current={selected ? "page" : undefined}
+            aria-label={key === "design" && dirty ? "Конструктор витрины, есть несохранённые изменения" : item.title} disabled={busy || (editing && (key === "overview" || key === "archive"))}
+            onClick={() => show(key)}>
+            <Icon name={item.icon} />
+            {key === "design" && dirty && <span className={styles.unsaved}><span className="sr-only">Есть несохранённые изменения</span></span>}
+          </button>;
+        })}
+        <button type="button" disabled={busy} className={styles.help} aria-label="Подсказки" onClick={() => setPanel("help")}><Icon name="help" /></button>
+        <button type="button" disabled={busy} className={styles.config} aria-label="Виджеты обзора" onClick={() => setPanel("widgets")}><Icon name="gear" /></button>
+      </nav>
+      <main className={styles.workspace} ref={workspace} tabIndex={-1} aria-label={sections[section].title}>
+        {!panel && <Feedback error={errorFor("publish") || (copy?.error ? copy.message : undefined)} success={copy?.message || publication} />}
+        {(section !== "overview" || editing) && <h1 className={listing ? "sr-only" : styles.heading}>
+          {listing && editing ? "Товары" : sections[section].title}
+        </h1>}
+        <div className={styles.products} hidden={!listing}>
+          <Inventory items={items} categories={categories} published={published} error={errorFor("save", "archive", "delete", "draft", "stock", "duplicate")}
+            busy={busy} send={send} clearError={clearError} hero={section === "overview" ? hero : null}
+            query={query} setQuery={setQuery} mode={mode} setMode={next => {
+              if (section === "archive" && next !== "archive") setSection("inventory");
+              setMode(next);
+            }} selection={selection} onEditing={setEditing} resetKey={resetKey} />
+        </div>
+        {visited.includes("categories") && <div hidden={section !== "categories"}>
+          <Categories categories={categories} items={items} send={send} busy={busy} saving={pending === "category"}
+            error={errorFor("category")} clearError={clearError} />
+        </div>}
+        {visited.includes("design") && <div hidden={section !== "design"}>
+          <Designer owner={owner} products={active} saved={appearance} settings={settings} send={send} busy={busy}
+            saving={pending === "appearance"} error={errorFor("appearance")} setDirty={setDirty} clearError={clearError} />
+        </div>}
+        {visited.includes("settings") && <div hidden={section !== "settings"}>
+          <Settings saved={settings} send={send} busy={busy} saving={pending === "settings"}
+            error={errorFor("settings")} clearError={clearError} />
+        </div>}
+      </main>
     </div>
     {panel && <DashboardDialog panel={panel} owner={owner} close={() => setPanel(undefined)} busy={busy}>
       {panel === "profile" && <>
