@@ -41,6 +41,19 @@ export function changeQuantity(items: CartItem[], variantId: string, quantity: n
     : item);
 }
 
+export function replaceVariant(items: CartItem[], oldId: string, newId: string): CartItem[] {
+  if (oldId === newId || !newId.trim() || newId.length > 128) return items;
+  const source = items.find((item) => item.variantId === oldId);
+  if (!source) return items;
+  const destination = items.find((item) => item.variantId === newId);
+  if (!destination) {
+    return items.map((item) => item === source ? { ...item, variantId: newId } : item);
+  }
+  const quantity = source.quantity + destination.quantity;
+  if (quantity > MAX_QUANTITY) return items;
+  return items.filter((item) => item !== source).map((item) => item === destination ? { ...item, quantity } : item);
+}
+
 // Incoming checkout data is rejected as a whole, never repaired like a local cache.
 export function isCheckoutCart(value: unknown): value is CartItem[] {
   if (!Array.isArray(value) || !value.length || value.length > MAX_LINES) return false;

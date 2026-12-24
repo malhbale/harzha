@@ -1,4 +1,4 @@
-.picker { display:grid; grid-template-columns:minmax(0,1fr); gap:20px; container-type:inline-size; }
+.picker { display:grid; grid-template-columns:minmax(0,1fr); gap:16px; container-type:inline-size; }
 .summary { display:grid; grid-template-columns:45% minmax(0,1fr); gap:20px; align-items:start; }
 .gallery .photo { border-radius:var(--radius-lg); }
 .gallery .photo img { object-fit:contain; }
@@ -10,12 +10,24 @@
 .summary h3 { margin-block:8px; font-size:clamp(1.375rem,5cqi,1.875rem); font-weight:700; line-height:1.15; letter-spacing:-.04em; }
 .summary p { margin-top:12px; white-space:pre-line; }
 .summary strong { font-size:1.25rem; }
-.picker legend { margin-bottom:10px; font-weight:650; }
+.picker legend { margin-bottom:8px; font-weight:650; }
 .picker [role=status] { color:var(--error); margin-top:8px; }
 .choices { display:flex; flex-wrap:wrap; gap:10px; }
-.choices button:disabled { text-decoration:line-through; }
+.choices button { max-width:100%; min-width:48px; }
+.choices button:disabled { text-decoration:line-through; color:var(--muted); opacity:1; background:var(--inset); }
+.choices button svg, .purchase svg { flex:none; }
+.purchase { padding-top:4px; background:var(--canvas); }
+.purchase button { width:100%; }
+@media (min-height: 540px) {
+  .purchase { position:sticky; bottom:0; z-index:1; padding-block:10px max(10px,env(safe-area-inset-bottom)); box-shadow:0 -8px 12px var(--canvas); }
+}
 .swatch { display:inline-block; flex:none; width:17px; height:17px; border:1px solid var(--border); border-radius:50%; }
 @container (width < 27rem) {
-  .summary { grid-template-columns:minmax(0,1fr); gap:16px; }
-  .gallery .photo { aspect-ratio:auto; height:clamp(180px,30dvh,310px); }
+  .summary { grid-template-columns:minmax(0,1fr); gap:12px; }
+  .gallery { display:flex; gap:10px; }
+  .gallery .photo { aspect-ratio:auto; height:clamp(180px,28dvh,300px); }
+  .thumbs { flex:none; flex-direction:column; gap:6px; margin:0; }
+  .thumbs button { height:48px; }
+  .summary h3 { margin-block:4px; }
+  .summary p { margin-top:6px; }
 }

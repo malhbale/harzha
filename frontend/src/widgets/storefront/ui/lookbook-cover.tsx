@@ -67,14 +67,14 @@ export function LookbookCover({ name, products, appearance, actions, showCover, 
         <Image key={story.photo} data-glisse-backdrop="" alt="" fill unoptimized loading="eager"
           className={styles.photo} data-product={story.id} src={story.photo} />
         <div className={styles.copy} aria-live="polite" aria-atomic="true">
-          <p>Лукбук <span /> 0{active + 1} / 0{slides.length}</p>
+          {slides.length > 1 && <p><span>Лукбук</span> <span>0{active + 1} / 0{slides.length}</span></p>}
           {story.title && <h1>{story.title}{story.accent && <> <em>{story.accent}</em></>}</h1>}
           {featured ? (
             <button className={`primary-button ${styles.product}`} onClick={() => onOpen(featured)}>
               <b>{featured.title}</b> <span>{formatCompactRubles(featured.priceKopecks)}</span>
               <ShopIcon name="expand" />
             </button>
-          ) : <button className={`primary-button ${styles.product}`} onClick={onProducts}>К товарам <ShopIcon name="expand" /></button>}
+          ) : products.length > 0 && <button className={`primary-button ${styles.product}`} onClick={onProducts}>К товарам <ShopIcon name="expand" /></button>}
         </div>
         {slides.length > 1 && <div role="group" aria-label="Листать лукбук" className={styles.turn}>
           <button className="icon-button" aria-label="Предыдущий товар" onClick={() => turn(-1)}><ShopIcon name="left" /></button>

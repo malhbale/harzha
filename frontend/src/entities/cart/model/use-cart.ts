@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { addItem, changeQuantity, normalizeCart, type CartItem } from "./cart";
+import { addItem, changeQuantity, normalizeCart, replaceVariant, type CartItem } from "./cart";
 
 export function useCart(shopSlug: string, persist = true) {
   const storageKey = `harzha.cart.${shopSlug}`;
@@ -34,5 +34,7 @@ export function useCart(shopSlug: string, persist = true) {
     add: (variantId: string) => setItems((current) => addItem(current, variantId)),
     change: (variantId: string, quantity: number) =>
       setItems((current) => changeQuantity(current, variantId, quantity)),
+    replaceVariant: (oldId: string, newId: string) =>
+      setItems((current) => replaceVariant(current, oldId, newId)),
   };
 }

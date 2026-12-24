@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { MAX_QUANTITY, type CartItem } from "@/entities/cart";
 import { ProductPhoto, type Product } from "@/entities/product";
 import type { Shop } from "@/entities/shop";
@@ -15,17 +15,25 @@ interface Props {
   products: Product[];
   shop: Shop;
   onChange: (variantId: string, quantity: number) => void;
+  onVariant: (oldId: string, newId: string) => void;
   demo?: boolean;
 }
 
-export function CartPanel({ items, products, shop, onChange, demo = false }: Props) {
-  const { catalog, draft, unavailable, canPrepare, prepare, invalidate, needsConfirmation, pending, error, order } =
+export function CartPanel({ items, products, shop, onChange, onVariant, demo = false }: Props) {
+  const { catalog, draft, unavailable, knownUnavailable, canPrepare, prepare, invalidate, needsConfirmation, pending, error, order } =
     usePrepareOrder(items, products, shop.slug, demo);
   const list = useRef<HTMLUListElement>(null);
   const empty = useRef<HTMLParagraphElement>(null);
   const focusAfterRemoval = useRef<number | null>(null);
+  const focusAfterVariant = useRef<string | null>(null);
+  const [variantNotice, setVariantNotice] = useState("");
 
   useEffect(() => {
+    if (focusAfterVariant.current !== null) {
+      const index = items.findIndex((item) => item.variantId === focusAfterVariant.current);
+      list.current?.children[index]?.querySelector<HTMLSelectElement>("[data-variant-change]")?.focus();
+      focusAfterVariant.current = null;
+    }
     if (focusAfterRemoval.current === null) return;
     const row = list.current?.children[Math.min(focusAfterRemoval.current, items.length - 1)];
     (row?.querySelector<HTMLButtonElement>("[data-remove]") ?? empty.current)?.focus();
@@ -34,8 +42,16 @@ export function CartPanel({ items, products, shop, onChange, demo = false }: Pro
 
   function changeQuantity(variantId: string, quantity: number, index: number) {
     if (quantity === 0) focusAfterRemoval.current = index;
+    setVariantNotice("");
     invalidate();
     onChange(variantId, quantity);
+  }
+
+  function changeVariant(oldId: string, newId: string, label: string, combinedQuantity: number) {
+    focusAfterVariant.current = newId;
+    setVariantNotice(combinedQuantity ? `Позиции объединены. ${label}, ${combinedQuantity} шт.` : `Выбран вариант ${label}.`);
+    invalidate();
+    onVariant(oldId, newId);
   }
 
   if (!items.length) return (
@@ -46,17 +62,26 @@ export function CartPanel({ items, products, shop, onChange, demo = false }: Pro
   );
 
   const lines = new Map(draft.lines.map((line) => [line.variantId, line]));
+  const quantities = new Map(items.map((item) => [item.variantId, item.quantity]));
   const total = draft.lines.reduce((sum, line) => unavailable.has(line.variantId) ? sum : sum + line.subtotalKopecks, 0);
 
   return (
     <div className={styles.cart}>
+      <p className="sr-only" role="status">{variantNotice}</p>
       <ul className={styles.items} ref={list} aria-label="Товары в корзине">
         {items.map(({ variantId, quantity }, index) => {
           const line = lines.get(variantId);
           const blocked = unavailable.has(variantId);
           const product = line?.product ?? catalog.find((item) => item.variants.some((variant) => variant.id === variantId));
           const variant = product?.variants.find((item) => item.id === variantId);
+          const selectedLabel = variant && `${variant.color} / ${variant.size}`;
           const title = line?.title ?? product?.title ?? "Товар из корзины";
+          const choices = product?.variants.map((option) => {
+            const existing = option.id === variantId ? 0 : quantities.get(option.id) ?? 0;
+            const reason = !option.inStock || knownUnavailable.has(option.id) ? "нет в наличии"
+              : existing + quantity > MAX_QUANTITY ? `в корзине будет больше ${MAX_QUANTITY} шт.` : "";
+            return { id: option.id, label: `${option.color} / ${option.size}`, existing, reason };
+          }) ?? [];
 
           return (
             <li className={styles.line} key={variantId}>
@@ -65,13 +90,30 @@ export function CartPanel({ items, products, shop, onChange, demo = false }: Pro
               )}
               <div className={styles.details}>
                 <h3>{title}</h3>
-                {variant && <p className={styles.variant}>{variant.color} / {variant.size}</p>}
-                {blocked ? <p className={styles.unavailable}>Вариант недоступен</p> : line && (
+                {blocked ? <p className={styles.unavailable}>Вариант недоступен · {quantity} шт.</p> : line && (
                   <p className={styles.price}>
                     <strong>{formatRubles(line.subtotalKopecks)}</strong>
                     {quantity > 1 && <span>{formatRubles(line.priceKopecks)} за шт.</span>}
                   </p>
                 )}
+                {choices.length > 1 ? <label className={styles.variantControl}>
+                  Цвет и размер
+                  <span className={`control ${styles.variantValue}`}>
+                    <span aria-hidden="true">{selectedLabel}</span>
+                    <Icon name="down" size={18} />
+                    <select className={styles.variantSelect} data-variant-change aria-label={`Цвет и размер: ${title}`}
+                      value={variantId} onChange={(event) => {
+                        const choice = choices.find((option) => option.id === event.target.value);
+                        if (choice && choice.id !== variantId && !choice.reason) {
+                          changeVariant(variantId, choice.id, choice.label, choice.existing ? choice.existing + quantity : 0);
+                        }
+                      }}>
+                      {choices.map(({ id, label, existing, reason }) => <option key={id} value={id} disabled={!!reason}>
+                        {label}{reason ? ` · ${reason}` : existing ? " · объединить позиции" : ""}
+                      </option>)}
+                    </select>
+                  </span>
+                </label> : selectedLabel && <p className={styles.variant}>{selectedLabel}</p>}
               </div>
               <div className={styles.actions}>
                 {!blocked && (
@@ -107,7 +149,7 @@ export function CartPanel({ items, products, shop, onChange, demo = false }: Pro
           <p className={styles.review} role="status">Данные заказа изменились. Проверьте позиции и сумму.</p>
         )}
         {error ? <p className={styles.error} role="alert">{error}</p> : unavailable.size > 0 && (
-          <p className={styles.error} role="status">Удалите недоступные позиции, чтобы подготовить заказ.</p>
+          <p className={styles.error} role="status">Выберите доступный вариант или удалите недоступные позиции, чтобы подготовить заказ.</p>
         )}
         {!order && (
           <button type="button" className={`primary-button ${styles.prepare}`} aria-busy={pending}

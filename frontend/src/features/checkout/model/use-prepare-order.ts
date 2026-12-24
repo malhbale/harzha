@@ -116,7 +116,7 @@ export function usePrepareOrder(items: CartItem[], products: Product[], slug: st
   }
 
   return {
-    catalog, draft, unavailable, canPrepare, prepare, invalidate,
+    catalog, draft, unavailable, knownUnavailable, canPrepare, prepare, invalidate,
     needsConfirmation: review?.needsConfirmation ?? false,
     pending: check?.stage === "pending",
     error: check?.stage === "error" ? check.message : null,

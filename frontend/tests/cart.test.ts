@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { addItem, changeQuantity, normalizeCart, MAX_LINES } from "../src/entities/cart/model/cart.ts";
+import { addItem, changeQuantity, normalizeCart, replaceVariant, MAX_LINES } from "../src/entities/cart/model/cart.ts";
 import { demoProducts } from "../src/entities/product/model/demo.ts";
 import { prepareDraft } from "../src/features/checkout/model/draft.ts";
 
@@ -17,6 +17,32 @@ test("rejects malformed saved cart items and deduplicates", () => {
 test("limits the number of cart lines", () => {
   const items = Array.from({ length: MAX_LINES }, (_, i) => ({ variantId: String(i), quantity: 1 }));
   assert.equal(addItem(items, "extra").length, MAX_LINES);
+});
+
+test("replaces M with L, preserves quantities and other products, and drafts the new order", () => {
+  const items = [{ variantId: "dress-beige-m", quantity: 2 }, { variantId: "trousers-black-s", quantity: 1 }];
+  const updated = replaceVariant(items, "dress-beige-m", "dress-beige-l");
+  assert.deepEqual(updated, [{ variantId: "dress-beige-l", quantity: 2 }, items[1]]);
+  assert.equal(items[0].variantId, "dress-beige-m");
+  assert.equal(updated[1], items[1]);
+  const draft = prepareDraft(updated, demoProducts);
+  assert.equal(draft.totalKopecks, 1630000);
+  assert.match(draft.message, /Платье миди, арт\. 417, Бежевый, L/);
+});
+
+test("merges a replacement with an existing variant without duplicated lines", () => {
+  const items = [{ variantId: "dress-beige-m", quantity: 2 }, { variantId: "trousers-black-s", quantity: 1 },
+    { variantId: "dress-beige-l", quantity: 8 }];
+  assert.deepEqual(replaceVariant(items, "dress-beige-m", "dress-beige-l"),
+    [items[1], { variantId: "dress-beige-l", quantity: 10 }]);
+});
+
+test("keeps all quantities when a replacement exceeds the limit or has no source", () => {
+  const items = [{ variantId: "dress-beige-m", quantity: 3 }, { variantId: "dress-beige-l", quantity: 8 }];
+  assert.equal(replaceVariant(items, "dress-beige-m", "dress-beige-l"), items);
+  assert.equal(replaceVariant(items, "absent", "dress-beige-l"), items);
+  assert.equal(replaceVariant(items, "dress-beige-m", "dress-beige-m"), items);
+  assert.equal(replaceVariant(items, "dress-beige-m", ""), items);
 });
 
 test("calculates exact total and prepares all selected variants", () => {

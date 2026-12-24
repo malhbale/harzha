@@ -37,12 +37,16 @@ export function useStorefront(shop: Shop, products: Product[], preview = false) 
   };
 
   const closePanel = useCallback(() => { setPanel(null); setNotice(""); }, []);
+  const replaceVariant = (previous: string, next: string) => {
+    setNotice("");
+    cart.replaceVariant(previous, next);
+  };
   const changeQuantity = (id: string, quantity: number) => {
     setNotice("");
     cart.change(id, quantity);
   };
   return {
-    cart, count, changeQuantity, categories, category, setCategory,
+    cart, count, changeQuantity, replaceVariant, categories, category, setCategory,
     sizes, size, setSize, query, setQuery, resetFilters,
     filtered, selected, panel, notice, openProduct, openCart, closePanel, add,
   };

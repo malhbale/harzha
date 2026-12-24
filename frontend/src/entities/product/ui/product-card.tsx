@@ -18,7 +18,7 @@ export function ProductCard({ product, saved, onSave, onOpen }: {
       <div>
         <strong>{formatCompactRubles(product.priceKopecks)}</strong>
         <button className="icon-button" aria-label={`Выбрать вариант: ${product.title}`} disabled={!sizes.length} onClick={onOpen}>
-          <Icon name="plus" />
+          <Icon name="bag" size={19} />
         </button>
       </div>
     </div>

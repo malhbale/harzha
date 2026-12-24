@@ -41,7 +41,7 @@ export function VariantPicker({ product, onAdd, preferredId }: Props) {
         <span className={s.sku}>Арт. {product.sku}</span>
         <h3>{product.title}</h3>
         <strong>{formatCompactRubles(product.priceKopecks)}</strong>
-        <p>{product.description}</p>
+        {product.description && <p>{product.description}</p>}
       </div>
     </div>
     <fieldset>
@@ -63,13 +63,17 @@ export function VariantPicker({ product, onAdd, preferredId }: Props) {
       <div className={s.choices}>
         {variants.map(v => <button className="option" key={v.id} disabled={!v.inStock}
           aria-pressed={v.id === selected?.id} onClick={() => setSize(v.size)}>
-          {v.size}{v.id === selected?.id && <Icon name="check" size={16} />}
+          {v.size}{!v.inStock && <span className="sr-only"> — нет в наличии</span>}{v.id === selected?.id && <Icon name="check" size={16} />}
         </button>)}
       </div>
       {!selected && <p role="status">{!available.length ? "Нет в наличии" : variants.some(v => v.inStock)
         ? `Размер ${size} недоступен для этого цвета. Выберите другой размер.`
         : "Этот цвет закончился. Выберите другой цвет."}</p>}
     </fieldset>
-    <button className="primary-button" disabled={!selected} onClick={() => selected && onAdd(selected.id)}>В корзину</button>
+    <div className={s.purchase}>
+      <button className="primary-button" disabled={!selected} onClick={() => selected && onAdd(selected.id)}>
+        <Icon name="bag" size={20} /> В корзину
+      </button>
+    </div>
   </section>;
 }

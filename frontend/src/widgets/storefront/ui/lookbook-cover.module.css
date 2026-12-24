@@ -1,4 +1,4 @@
-.masthead { display:grid; grid-template-columns:minmax(270px,1fr) minmax(0,auto) minmax(275px,1fr); align-items:center; gap:16px; min-height:90px; }
+.masthead { display:grid; grid-template-columns:minmax(270px,1fr) minmax(0,auto) minmax(275px,1fr); align-items:center; gap:16px; min-height:80px; }
 .header { background:var(--canvas); color:var(--text); margin-inline:calc(-1 * var(--gutter)); padding:0 var(--gutter) var(--gutter); border-radius:0 0 var(--panel) var(--panel); }
 .nav { display:flex; gap:24px; align-items:center; font-size:.9375rem; font-weight:600; }
 .nav button { min-height:44px; }
@@ -8,15 +8,17 @@
 .wordmark span { overflow-wrap:anywhere; }
 .campaign {
   display:flex; flex-direction:column; align-items:start; justify-content:center; gap:20px;
-  position:relative; isolation:isolate; overflow:hidden; min-height:clamp(310px,33cqw,400px);
-  border-radius:var(--panel); padding:clamp(32px,5cqw,72px); background:#422917; color:#fff;
+  position:relative; isolation:isolate; overflow:hidden; min-height:clamp(260px,28cqw,350px);
+  border-radius:var(--panel); padding:clamp(24px,4cqw,52px); background:#422917; color:#fff;
 }
 .photo,.campaign::after { z-index:-1; }
 .photo { object-fit:cover; object-position:64% top; }
 .campaign::after { content:""; position:absolute; inset:0; background:linear-gradient(90deg,#130d08c9 0%,#130d089c 48%,transparent 85%); }
 .copy { width:min(100%,48cqw); }
-.copy p { display:flex; gap:12px; align-items:center; text-transform:uppercase; letter-spacing:.16em; font-size:.8125rem; font-weight:600; }
-.copy p span { width:32px; height:1px; background:#fff; }
+.copy p { display:flex; flex-wrap:wrap; gap:12px; align-items:center; text-transform:uppercase; letter-spacing:.16em; font-size:.8125rem; font-weight:600; }
+.copy p span { white-space:nowrap; }
+.copy p span + span { padding-left:12px; border-left:1px solid currentColor; }
+.copy h1:last-child { margin-bottom:0; }
 .copy h1 { font:500 clamp(54px,7cqw,98px)/.98 var(--serif); letter-spacing:-.04em; margin:14px 0 28px; }
 .campaign[data-custom=true] h1 { font-size:clamp(36px,5.6cqw,76px); }
 .campaign[data-item=true] .photo { object-position:center 38%; }
@@ -28,7 +30,7 @@
 .turn button { box-shadow:0 2px 6px #0002; }
 .campaign button:focus-visible { outline-color:var(--focus); box-shadow:0 0 0 6px var(--canvas); }
 @container shop (max-width:950px) {
-  .masthead { display:flex; justify-content:space-between; min-height:76px; }
+  .masthead { display:flex; justify-content:space-between; min-height:68px; }
   .nav { display:none; }
   .wordmark { font-size:2rem; }
 }
@@ -37,20 +39,26 @@
   .masthead { padding-block:12px; }
   .wordmark { gap:8px; }
   .wordmark:has(img) { font-size:1.6rem; }
-  .campaign { justify-content:end; min-height:clamp(306px,84cqw,394px); padding:20px; border-radius:var(--radius-lg); }
+  .campaign { justify-content:end; min-height:clamp(232px,65cqw,320px); padding:18px; border-radius:var(--radius-lg); }
   .campaign::after { background:linear-gradient(0deg,#140d09cc,#140d09a6 56%,transparent 95%); }
   .photo { object-position:75% top; }
   .photo[data-product=shirt] { object-position:84% top; }
   .copy { width:100%; }
   .copy p { font-size:.75rem; }
-  .copy h1 { font-size:clamp(42px,12cqw,68px); margin-block:10px 20px; }
-  .campaign[data-custom=true] .copy { background:#151210b5; border-radius:var(--radius-lg); padding:16px; }
-  .campaign[data-custom=true]::after { background:none; }
+  .copy h1 { font-size:clamp(38px,11cqw,64px); margin-block:8px 16px; }
+  .campaign[data-custom=true]::after { background:linear-gradient(0deg,#140d09e0,#140d09a8 82%,#140d0955); }
   .copy .product { font-size:.875rem; padding:10px 14px; }
   .turn { top:14px; right:14px; bottom:auto; gap:10px; }
-  .campaign:has(.turn) { padding-top:76px; }
+  .campaign:has(.turn) { padding-top:68px; }
 }
 .masthead .wordmark[data-long=true] {
   font:650 clamp(1.075rem,4.5cqw,1.5rem)/1.25 "Manrope Variable", sans-serif;
   letter-spacing:-.03em;
+}
+
+@container shop (width < 22rem) {
+  .campaign { padding-inline:12px; }
+  .copy p { gap:8px; font-size:.6875rem; letter-spacing:.1em; }
+  .copy p span + span { padding-left:8px; }
+  .turn { top:10px; right:10px; }
 }

@@ -27,7 +27,7 @@ interface Props {
 export function DemoStorefront({ shop, products, initialTheme, appearance, preview = false, unpublished = false }: Props) {
   const isolated = preview || unpublished;
   const {
-    cart, count, changeQuantity, categories, category, setCategory,
+    cart, count, changeQuantity, replaceVariant, categories, category, setCategory,
     sizes, size, setSize, query, setQuery, resetFilters,
     filtered, selected, panel, notice, openProduct, openCart, closePanel, add,
   } = useStorefront(shop, products, isolated);
@@ -59,11 +59,11 @@ export function DemoStorefront({ shop, products, initialTheme, appearance, previ
   }
 
   function goToProducts() {
-    resetFilters();
     setSavedOnly(false);
     requestAnimationFrame(() => {
       const target = catalog.current;
       if (!target) return;
+      target.focus({ preventScroll: true });
       const behavior = matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth";
       const screen = surface.current?.parentElement;
       if (preview && screen) {
@@ -90,14 +90,14 @@ export function DemoStorefront({ shop, products, initialTheme, appearance, previ
     style={background ? { "--paper": background } as CSSProperties : undefined}>
     <div className={s.store}>
       <LookbookCover appearance={appearance} name={shop.name} products={products} actions={actions}
-        showCover={!savedOnly} onOpen={openProduct} onProducts={goToProducts} onDelivery={() => setDelivery(true)} />
-      <section className={s.catalog} ref={catalog} aria-label={savedOnly ? "Избранное" : "Товары"}>
+        showCover={!savedOnly} onOpen={openProduct} onProducts={() => { resetFilters(); goToProducts(); }} onDelivery={() => setDelivery(true)} />
+      <section className={s.catalog} ref={catalog} tabIndex={-1} aria-label={savedOnly ? "Избранное" : "Товары"}>
         {savedOnly ? <h1 className={s.title}>Избранное</h1> : <>
           {shop.description && <p className={s.description}>{shop.description}</p>}
           {products.length > 0 && <div className={s.filters} role="search" aria-label="Фильтры каталога">
             <label className="control">
               <ShopIcon name="search" />
-              <input ref={search} type="search" aria-label="Поиск по каталогу" placeholder="Поиск"
+              <input ref={search} type="search" aria-label="Поиск по каталогу" placeholder="Найти товар"
                 maxLength={100} value={query} onChange={event => setQuery(event.target.value)} />
             </label>
             {!!sizes.length && <select className="control" aria-label="Размер" value={size} onChange={event => setSize(event.target.value)}>
@@ -105,7 +105,7 @@ export function DemoStorefront({ shop, products, initialTheme, appearance, previ
               {sizes.map(name => <option key={name} value={name}>{name}</option>)}
             </select>}
           </div>}
-          {categories.length > 0 && <div className={s.categories} role="group" aria-label="Категории товаров">
+          {categories.length > 1 && <div className={s.categories} role="group" aria-label="Категории товаров">
             {["Все", ...categories].map(name => <button key={name} className="option" aria-pressed={name === category}
               onClick={() => setCategory(name)}>{name === category && <ShopIcon name="check" size={16} />}{name}</button>)}
           </div>}
@@ -114,32 +114,38 @@ export function DemoStorefront({ shop, products, initialTheme, appearance, previ
             <button onClick={() => { resetFilters(); search.current?.focus(); }}>Сбросить фильтры</button>
           </div>}
         </>}
-        <div className={s.grid}>
+        <div className={s.grid} data-single={products.length === 1}>
           {visible.map(product => <ProductCard key={product.id} product={product}
             saved={favorites.ids.includes(product.id)} onSave={() => favorites.toggle(product.id)} onOpen={() => openProduct(product)} />)}
         </div>
         {!visible.length && <div className={s.empty} role="status">
           <p>{savedOnly ? "Здесь появятся товары, которые вы отметите сердцем." : products.length ? "По вашему запросу ничего не найдено. Измените запрос или сбросьте фильтры." : "В магазине пока нет товаров."}</p>
-          {savedOnly && <button className="primary-button" onClick={goToProducts}>Все товары</button>}
+          {savedOnly && <button className="primary-button" onClick={() => {
+            resetFilters();
+            goToProducts();
+          }}>Все товары</button>}
         </div>}
       </section>
       <footer className={s.footer}>
-        <button onClick={() => navigate(false)}>{shop.name} ↑</button>
+        <button onClick={() => navigate(savedOnly)}>Наверх ↑</button>
         {preview ? <span>Витрина на Harzha</span> : <a href="/">Витрина на Harzha</a>}
       </footer>
       <nav className={s.mobileNav} aria-label="Разделы магазина">
-        <button aria-current={!savedOnly ? "page" : undefined} onClick={() => navigate(false)}><ShopIcon name="home" />Главная</button>
+        <button aria-current={!savedOnly ? "page" : undefined} onClick={goToProducts}><ShopIcon name="category" />Каталог</button>
         <button aria-current={savedOnly ? "page" : undefined} onClick={() => navigate(true)}><ShopIcon name="heart" filled={savedOnly} />Избранное</button>
         <button onClick={() => setDelivery(true)}><ShopIcon name="truck" />Доставка</button>
         <button disabled={!cart.ready} onClick={openCart}><ShopIcon name="bag" />Корзина{count ? ` · ${count}` : ""}</button>
       </nav>
       {(delivery || panel) && <Sheet title={title} onClose={() => { closePanel(); setDelivery(false); }}>
         {delivery && <p className={s.conditions}>{shop.deliveryInfo}</p>}
-        {notice && <p role="status" className={s.notice}>{notice}</p>}
+        {notice && <p role="status" className={s.notice} data-added={panel === "cart"}>
+          {panel === "cart" && <ShopIcon name="check" size={18} />}{notice}
+        </p>}
         {panel === "product" && selected && <VariantPicker
           preferredId={savedOnly ? undefined : matchingVariant(selected, query, size)?.id}
           product={selected} onAdd={add} />}
         {panel === "cart" && <CartPanel demo={!appearance || isolated} items={cart.items} products={products}
+          onVariant={replaceVariant}
           shop={isolated ? { ...shop, whatsappPhone: undefined, telegramUsername: undefined } : shop} onChange={changeQuantity} />}
       </Sheet>}
     </div>
