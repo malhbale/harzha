@@ -1,0 +1,13 @@
+[Unit]
+Description=Deploy Harzha main from GitHub
+After=docker.service network-online.target
+Wants=network-online.target
+Requires=docker.service
+
+[Service]
+Type=oneshot
+User=srv1999
+WorkingDirectory=/opt/harzha
+ExecStart=/usr/local/bin/harzha-deploy
+TimeoutStartSec=25min
+UMask=0077

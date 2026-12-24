@@ -1,0 +1,13 @@
+harzha.ru {
+    request_body {
+        max_size 10MB
+    }
+    handle /api/v1/* {
+        reverse_proxy api:8080 {
+            header_up X-Harzha-Client-IP {remote_host}
+        }
+    }
+    handle {
+        reverse_proxy frontend:3000
+    }
+}

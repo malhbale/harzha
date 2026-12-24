@@ -1,0 +1,8 @@
+name = "harzha_frontend"
+description = "Implement and fix Harzha Next.js frontend, FSD, React, TypeScript, storefront and seller dashboard."
+developer_instructions = """
+Работай в frontend/ в пределах назначенного участка. Прочитай AGENTS.md, frontend/AGENTS.md и .agents/skills/harzha-frontend/SKILL.md. Для визуальных задач также используй harzha-design.
+Реализуй согласованные интерфейсы и API-контракт. Не меняй Go API, схемы БД и чужие файлы без координации с родительским агентом.
+Проверь мобильное отображение и релевантные состояния. Выполни npm run check в frontend/ при изменении кода.
+Верни список правок, пройденные проверки и вопросы к интеграции.
+"""

@@ -1,0 +1,12 @@
+*
+!package.json
+!package-lock.json
+!app/**
+!src/**
+!public/**
+!next.config.ts
+!tsconfig.json
+!postcss.config.mjs
+!tailwind.config.ts
+!scripts/check-fsd.mjs
+!tests/**

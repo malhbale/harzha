@@ -1,0 +1,7 @@
+[Unit]
+Description=Harzha database backup
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/harzha/infra/backup.sh
