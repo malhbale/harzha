@@ -1,25 +1,20 @@
-import { useEffect, useState } from "react";
+import { useStoredList } from "@/shared/lib/use-stored-list";
+
+function normalizeFavorites(value: unknown): string[] {
+  return Array.isArray(value) ? [...new Set(value.filter((id): id is string => typeof id === "string"))] : [];
+}
 
 export function useFavorites(slug: string, persist = true) {
-  const storageKey = "harzha.favorites." + slug;
-  const [ids, setIds] = useState<string[]>([]);
-
-  useEffect(() => {
-    if (!persist) return;
-    try {
-      const saved: unknown = JSON.parse(localStorage.getItem(storageKey) ?? "[]");
-      if (Array.isArray(saved)) setIds(saved.filter((id) => typeof id === "string"));
-    } catch { /* Хранилище может быть недоступно во встроенном браузере. */ }
-  }, [persist, storageKey]);
+  const { items: ids, ready, update } = useStoredList(`harzha.favorites.${slug}`, persist, normalizeFavorites);
 
   function toggle(id: string) {
-    const next = ids.includes(id) ? ids.filter((item) => item !== id) : [...ids, id];
-    setIds(next);
-    if (!persist) return;
-    try {
-      localStorage.setItem(storageKey, JSON.stringify(next));
-    } catch { /* Оставляем выбор в памяти до перезагрузки. */ }
+    const remove = ids.includes(id);
+    return update(current => {
+      const present = current.includes(id);
+      if (remove) return present ? current.filter(item => item !== id) : current;
+      return present ? current : [...current, id];
+    });
   }
 
-  return { ids, toggle };
+  return { ids, ready, toggle };
 }

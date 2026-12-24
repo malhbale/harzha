@@ -1,14 +1,50 @@
-:global(html):has(.sheet[open]) { overflow:hidden; }
+:global(html):has(.sheet[open]) { overflow: hidden; }
 .sheet {
-  position:fixed; margin:auto auto 0; inset:0; width:min(100%, 38rem); max-width:100%;
-  max-height:93dvh; overflow-y:auto; overscroll-behavior:contain;
-  border:0; padding:0; border-radius:var(--panel) var(--panel) 0 0;
-  color:var(--text); background:var(--canvas); box-shadow:0 12px 64px #0003;
+  --sheet-gutter: 16px;
+  position: fixed;
+  inset: 0;
+  width: min(100%, 640px);
+  max-width: 100%;
+  max-height: 93dvh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scroll-padding-top: 68px;
+  margin: auto auto 0;
+  border: 0;
+  padding: 0;
+  border-radius: var(--panel) var(--panel) 0 0;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow);
 }
-.sheet[open] { animation:enter var(--ease); }
-@keyframes enter { from { opacity:0; transform:translateY(12px); } }
-.sheet::backdrop { background:#15151885; }
-.sheet header { position:sticky; top:0; z-index:2; background:var(--canvas); padding:16px 20px; display:flex; align-items:center; justify-content:space-between; gap:12px; }
-.sheet h2 { font-size:1.5rem; font-weight:700; letter-spacing:-.04em; }
-.content { padding:8px 20px max(28px,env(safe-area-inset-bottom)); }
-@media(min-width:660px) { .sheet { margin:auto; border-radius:var(--panel); max-height:88dvh; } }
+.sheet::backdrop { background: rgb(11 15 23 / 54%); }
+.sheet > div > header {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px var(--sheet-gutter);
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+}
+.sheet > div > header h2 {
+  font-size: 1.25rem;
+  font-weight: 760;
+  line-height: 1.2;
+  letter-spacing: -.035em;
+}
+.sheet > div > header button { margin-inline-end: -6px; border-radius: 50%; }
+.content { padding: 16px var(--sheet-gutter) max(20px, env(safe-area-inset-bottom)); }
+@media (min-width: 660px) {
+  .sheet { --sheet-gutter: 24px; margin: auto; border-radius: var(--panel); max-height: 90dvh; }
+  .content { padding-block: 20px 24px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .sheet[open] { animation: enter var(--ease); }
+  .sheet[open]::backdrop { animation: fade var(--ease); }
+  @keyframes enter { from { opacity: 0; transform: translateY(14px); } }
+  @keyframes fade { from { opacity: 0; } }
+}

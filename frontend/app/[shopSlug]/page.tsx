@@ -7,8 +7,7 @@ export async function generateMetadata({ params }: { params: Promise<{ shopSlug:
   const { shopSlug } = await params;
   if (shopSlug !== demoShop.slug) return {};
   return {
-    title: `${demoShop.name} — Лукбук`,
+    title: `${demoShop.name} — демо-витрина Harzha`,
     description: demoShop.description,
-    icons: { icon: "/demo/mila.svg" },
   };
 }

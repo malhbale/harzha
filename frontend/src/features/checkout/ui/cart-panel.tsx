@@ -4,7 +4,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { MAX_QUANTITY, type CartItem } from "@/entities/cart";
 import { ProductPhoto, type Product } from "@/entities/product";
 import type { Shop } from "@/entities/shop";
-import { formatRubles } from "@/shared/lib/money";
+import { formatCompactRubles, formatRubles } from "@/shared/lib/money";
 import { variantLabel, variantPrice, variantProperties, type ProductAttribute } from "@/shared/model/product";
 import { matchesChoiceQuery } from "@/shared/model/product-search";
 import { Icon } from "@/shared/ui/icon";
@@ -16,10 +16,16 @@ interface Props {
   items: CartItem[];
   products: Product[];
   shop: Shop;
-  onChange: (variantId: string, quantity: number) => void;
-  onVariant: (oldId: string, newId: string) => void;
+  onChange: (variantId: string, delta: QuantityChange) => Promise<boolean>;
+  onVariant: (oldId: string, newId: string) => Promise<boolean>;
+  isCurrent: () => boolean;
+  onPrepare: () => void;
   demo?: boolean;
 }
+
+type QuantityChange = 1 | -1 | "remove";
+type WriteFocus = { kind: "removal"; id: string; index: number } |
+  { kind: "replacement"; id: string; label: string; combinedQuantity: number };
 
 interface Choice {
   id: string;
@@ -69,39 +75,75 @@ function ChangeChoice({ choices, selected, title, apply }: {
   </div>;
 }
 
-export function CartPanel({ items, products, shop, onChange, onVariant, demo = false }: Props) {
+export function CartPanel({ items, products, shop, onChange, onVariant, isCurrent, onPrepare, demo = false }: Props) {
   const { catalog, draft, unavailable, knownUnavailable, canPrepare, prepare, invalidate, needsConfirmation, pending, error, order } =
-    usePrepareOrder(items, products, shop.slug, demo);
+    usePrepareOrder(items, products, shop.slug, demo, isCurrent);
   const list = useRef<HTMLUListElement>(null);
   const empty = useRef<HTMLParagraphElement>(null);
-  const focusAfterRemoval = useRef<number | null>(null);
-  const focusAfterVariant = useRef<string | null>(null);
+  const focusAfterWrite = useRef<WriteFocus | null>(null);
+  const focusAfterEdit = useRef(false);
+  const writes = useRef(0);
+  const latestWrite = useRef(0);
+  const latestApplied = useRef(0);
+  const replacing = useRef(new Set<string>());
+  const [writing, setWriting] = useState(false);
+  const [writeFailed, setWriteFailed] = useState(false);
   const [variantNotice, setVariantNotice] = useState("");
 
   useEffect(() => {
-    if (focusAfterVariant.current !== null) {
-      const index = items.findIndex((item) => item.variantId === focusAfterVariant.current);
-      list.current?.children[index]?.querySelector<HTMLElement>("[data-variant-change]")?.focus();
-      focusAfterVariant.current = null;
+    if (focusAfterEdit.current && !order) {
+      const first = list.current?.querySelector("h3");
+      first?.focus({ preventScroll: true });
+      first?.scrollIntoView({ block: "start", behavior: "instant" });
+      focusAfterEdit.current = false;
     }
-    if (focusAfterRemoval.current === null) return;
-    const row = list.current?.children[Math.min(focusAfterRemoval.current, items.length - 1)];
-    (row?.querySelector<HTMLButtonElement>("[data-remove]") ?? empty.current)?.focus();
-    focusAfterRemoval.current = null;
-  }, [items]);
+    const focus = focusAfterWrite.current;
+    if (writes.current || !focus) return;
+    focusAfterWrite.current = null;
+    const index = items.findIndex(item => item.variantId === focus.id);
+    if (focus.kind === "replacement" && index >= 0) {
+      const row = list.current?.children[index];
+      (row?.querySelector<HTMLElement>("[data-variant-change]") ?? row?.querySelector("h3"))?.focus();
+      const quantity = items[index].quantity;
+      setVariantNotice(focus.combinedQuantity === quantity
+        ? `Позиции объединены. ${focus.label}, ${quantity} шт.`
+        : `Выбран вариант ${focus.label}, ${quantity} шт.`);
+    } else if (focus.kind === "removal" && index < 0) {
+      const row = list.current?.children[Math.min(focus.index, items.length - 1)];
+      (row?.querySelector<HTMLButtonElement>("[data-remove]") ?? empty.current)?.focus();
+    }
+  }, [items, order, writing]);
 
-  function changeQuantity(variantId: string, quantity: number, index: number) {
-    if (quantity === 0) focusAfterRemoval.current = index;
+  async function write(change: () => Promise<boolean>, focus?: WriteFocus) {
+    const sequence = ++latestWrite.current;
+    writes.current++;
+    setWriting(true);
+    setWriteFailed(false);
     setVariantNotice("");
     invalidate();
-    onChange(variantId, quantity);
+    try {
+      const updated = await change();
+      if (updated && sequence > latestApplied.current) {
+        latestApplied.current = sequence;
+        focusAfterWrite.current = focus ?? null;
+      }
+      if (sequence === latestWrite.current) setWriteFailed(!updated);
+    } catch {
+      if (sequence === latestWrite.current) setWriteFailed(true);
+    } finally {
+      if (--writes.current === 0) setWriting(false);
+    }
   }
 
-  function changeVariant(oldId: string, newId: string, label: string, combinedQuantity: number) {
-    focusAfterVariant.current = newId;
-    setVariantNotice(combinedQuantity ? `Позиции объединены. ${label}, ${combinedQuantity} шт.` : `Выбран вариант ${label}.`);
-    invalidate();
-    onVariant(oldId, newId);
+  function changeQuantity(variantId: string, delta: QuantityChange, index: number) {
+    void write(() => onChange(variantId, delta), delta === 1 ? undefined : { kind: "removal", id: variantId, index });
+  }
+
+  async function changeVariant(oldId: string, newId: string, label: string, combinedQuantity: number) {
+    if (replacing.current.has(oldId)) return;
+    replacing.current.add(oldId);
+    await write(() => onVariant(oldId, newId), { kind: "replacement", id: newId, label, combinedQuantity });
+    replacing.current.delete(oldId);
   }
 
   if (!items.length) return (
@@ -110,6 +152,11 @@ export function CartPanel({ items, products, shop, onChange, onVariant, demo = f
       <p ref={empty} tabIndex={-1}>Корзина пока пуста.</p>
     </div>
   );
+
+  if (order) return <div className={styles.cart}>
+    <OrderDraft order={order} demo={demo} isCurrent={isCurrent}
+      onEdit={() => { focusAfterEdit.current = true; invalidate(); }} />
+  </div>;
 
   const lines = new Map(draft.lines.map((line) => [line.variantId, line]));
   const quantities = new Map(items.map((item) => [item.variantId, item.quantity]));
@@ -138,20 +185,20 @@ export function CartPanel({ items, products, shop, onChange, onVariant, demo = f
           }) ?? [];
           const apply = (choice: Choice) => {
             if (choice.id === variantId || choice.reason) return;
-            changeVariant(variantId, choice.id, choice.label, choice.existing ? choice.existing + quantity : 0);
+            void changeVariant(variantId, choice.id, choice.label, choice.existing ? choice.existing + quantity : 0);
           };
 
           return (
             <li className={styles.line} key={variantId}>
-              {product?.image ? <ProductPhoto product={product} className={styles.photo} decorative /> : (
+              {product?.image ? <ProductPhoto product={product} className={styles.photo} sizes="(min-width: 660px) 4.5rem, 4rem" decorative /> : (
                 <span className={styles.placeholder}><Icon name="bag" /></span>
               )}
               <div className={styles.details}>
-                <h3>{title}</h3>
+                <h3 tabIndex={-1}>{title}</h3>
                 {blocked ? <p className={styles.unavailable}>{product?.options?.length === 0 ? "Товар недоступен" : "Вариант недоступен"} · {quantity} шт.</p> : line && (
                   <p className={styles.price}>
-                    <strong>{formatRubles(line.subtotalKopecks)}</strong>
-                    {quantity > 1 && <span>{formatRubles(line.priceKopecks)} за шт.</span>}
+                    <strong>{formatCompactRubles(line.subtotalKopecks)}</strong>
+                    {quantity > 1 && <span>{formatCompactRubles(line.priceKopecks)} за шт.</span>}
                   </p>
                 )}
                 {choices.length > 1 && !product?.options ? <label className={styles.variantControl}>
@@ -177,18 +224,18 @@ export function CartPanel({ items, products, shop, onChange, onVariant, demo = f
                 {!blocked && (
                   <div className={styles.quantity} role="group" aria-label={`Количество: ${[title, selectedLabel].filter(Boolean).join(", ")}`}>
                     <button className="icon-button" type="button" aria-label="Уменьшить количество"
-                      onClick={() => changeQuantity(variantId, quantity - 1, index)}>
+                      onClick={() => changeQuantity(variantId, -1, index)}>
                       <span aria-hidden="true">−</span>
                     </button>
                     <output aria-label="Количество товара">{quantity}</output>
                     <button className="icon-button" type="button" aria-label="Увеличить количество"
-                      disabled={quantity >= MAX_QUANTITY} onClick={() => changeQuantity(variantId, quantity + 1, index)}>
+                      disabled={quantity >= MAX_QUANTITY} onClick={() => changeQuantity(variantId, 1, index)}>
                       <Icon name="plus" size={17} />
                     </button>
                   </div>
                 )}
                 <button className={blocked ? "secondary-button" : "icon-button"} type="button" data-remove
-                  aria-label={`Удалить ${title}`} onClick={() => changeQuantity(variantId, 0, index)}>
+                  aria-label={`Удалить ${title}`} onClick={() => changeQuantity(variantId, "remove", index)}>
                   <Icon name="trash" size={18} />
                   {blocked && "Удалить"}
                 </button>
@@ -206,19 +253,21 @@ export function CartPanel({ items, products, shop, onChange, onVariant, demo = f
         {needsConfirmation && !unavailable.size && (
           <p className={styles.review} role="status">Данные заказа изменились. Проверьте позиции и сумму.</p>
         )}
+        {writeFailed && <p className={styles.error} role="status">Не удалось изменить корзину. Проверьте позиции и попробуйте ещё раз.</p>}
         {error ? <p className={styles.error} role="alert">{error}</p> : unavailable.size > 0 && (
           <p className={styles.error} role="status">Выберите доступный вариант или удалите недоступные позиции, чтобы подготовить заказ.</p>
         )}
-        {!order && (
-          <button type="button" className={`primary-button ${styles.prepare}`} aria-busy={pending}
-            aria-disabled={pending || !canPrepare} onClick={prepare}>
-            {pending ? "Проверяем корзину…" : needsConfirmation ? "Подтвердить изменения" : "Подготовить заказ"}
-            {!pending && <Icon name="right" size={18} />}
-          </button>
-        )}
+        <button type="button" className={`primary-button ${styles.prepare}`} aria-busy={pending || writing}
+          aria-disabled={pending || writing || !canPrepare} onClick={() => {
+            if (writes.current || pending || !canPrepare || !isCurrent()) return;
+            onPrepare();
+            void prepare();
+          }}>
+          {writing ? "Обновляем корзину…" : pending ? "Проверяем корзину…" : needsConfirmation ? "Подтвердить изменения" : "Подготовить заказ"}
+          {!pending && !writing && <Icon name="right" size={18} />}
+        </button>
       </div>
 
-      {order && <OrderDraft order={order} demo={demo} />}
     </div>
   );
 }

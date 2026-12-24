@@ -1,40 +1,20 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { addItem, changeQuantity, normalizeCart, replaceVariant, type CartItem } from "./cart";
+import { useStoredList } from "@/shared/lib/use-stored-list";
+import { addItem, changeQuantity, normalizeCart, replaceVariant } from "./cart";
 
 export function useCart(shopSlug: string, persist = true) {
-  const storageKey = `harzha.cart.${shopSlug}`;
-  const [items, setItems] = useState<CartItem[]>([]);
-  const [loadedKey, setLoadedKey] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!persist) {
-      setLoadedKey(storageKey);
-      return;
-    }
-    let saved: CartItem[] = [];
-    try {
-      saved = normalizeCart(JSON.parse(window.localStorage.getItem(storageKey) ?? "[]"));
-    } catch { /* Local storage may be unavailable in the in-app browser. */ }
-    setItems(saved);
-    setLoadedKey(storageKey);
-  }, [storageKey, persist]);
-
-  useEffect(() => {
-    if (!persist || loadedKey !== storageKey) return;
-    try {
-      window.localStorage.setItem(storageKey, JSON.stringify(items));
-    } catch { /* Keep the cart in memory while this page is open. */ }
-  }, [items, loadedKey, storageKey, persist]);
-
+  const { items, ready, revision, isCurrent, update } = useStoredList(
+    "harzha.cart." + shopSlug, persist, normalizeCart,
+  );
   return {
-    items: loadedKey === storageKey ? items : [],
-    ready: loadedKey === storageKey,
-    add: (variantId: string) => setItems((current) => addItem(current, variantId)),
-    change: (variantId: string, quantity: number) =>
-      setItems((current) => changeQuantity(current, variantId, quantity)),
-    replaceVariant: (oldId: string, newId: string) =>
-      setItems((current) => replaceVariant(current, oldId, newId)),
+    items, ready, revision, isCurrent,
+    add: (variantId: string) => update(current => addItem(current, variantId)),
+    change: (variantId: string, delta: 1 | -1 | "remove") => update(current => {
+      const item = current.find(row => row.variantId === variantId);
+      if (!item) return current;
+      return changeQuantity(current, variantId, delta === "remove" ? 0 : item.quantity + delta);
+    }),
+    replaceVariant: (oldId: string, newId: string) => update(current => replaceVariant(current, oldId, newId)),
   };
 }

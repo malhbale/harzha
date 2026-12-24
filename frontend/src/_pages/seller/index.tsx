@@ -14,7 +14,6 @@ async function SellerPage({register=false,searchParams}:AuthPageProps & {registe
   return <main className="home-shell">
     <PlatformHeader />
     <section className={s.card}>
-      <div className={s.photo} aria-hidden="true" />
       <SellerForm register={register} initialError={error}/>
     </section>
   </main>;

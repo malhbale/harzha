@@ -38,7 +38,9 @@ function mergeProducts(current: Product[], updates: Product[]) {
     ...current.filter((product) => !updatedIds.has(product.id))];
 }
 
-export function usePrepareOrder(items: CartItem[], products: Product[], slug: string, demo: boolean) {
+export function usePrepareOrder(
+  items: CartItem[], products: Product[], slug: string, demo: boolean, isCurrent: () => boolean,
+) {
   const [savedReview, setReview] = useState<Review | null>(null);
   const [savedCheck, setCheck] = useState<Check | null>(null);
   const active = useRef<{ key: string; controller: AbortController } | null>(null);
@@ -65,7 +67,7 @@ export function usePrepareOrder(items: CartItem[], products: Product[], slug: st
   }
 
   async function prepare() {
-    if (!canPrepare || active.current) return;
+    if (!canPrepare || active.current || !isCurrent()) return;
     if (demo) {
       setCheck({ key, stage: "ready", order: { draft, links: {} } });
       return;
@@ -84,7 +86,7 @@ export function usePrepareOrder(items: CartItem[], products: Product[], slug: st
         signal: request.controller.signal,
       });
       const result = await response.json() as Partial<PreparedOrder> & { error?: string; unavailable?: string[] };
-      if (active.current !== request) return;
+      if (active.current !== request || !isCurrent()) return;
 
       if (!response.ok) {
         if (response.status === 409 && Array.isArray(result.unavailable)) {
@@ -111,7 +113,7 @@ export function usePrepareOrder(items: CartItem[], products: Product[], slug: st
       });
       setCheck(needsConfirmation ? null : { key, stage: "ready", order: { draft: result.draft, links: result.links } });
     } catch {
-      if (active.current === request) setCheck({ key, stage: "error", message: retryMessage });
+      if (active.current === request && isCurrent()) setCheck({ key, stage: "error", message: retryMessage });
     } finally {
       clearTimeout(timeout);
       if (active.current === request) active.current = null;

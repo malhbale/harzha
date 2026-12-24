@@ -7,9 +7,13 @@ interface Props {
   className?: string;
   decorative?: boolean;
   loading?: "eager" | "lazy";
+  sizes?: string;
 }
 
-export function ProductPhoto({ product, as: Tag = "div", className = "", decorative = false, loading }: Props) {
+export function ProductPhoto({
+  product, as: Tag = "div", className = "", decorative = false, loading,
+  sizes = "(max-width: 600px) 50vw, 320px",
+}: Props) {
   return (
     <Tag className={`product-photo ${className}`} style={{
       backgroundColor: product.image ? `var(--product-photo-background, ${product.tone})` : product.tone,
@@ -21,7 +25,7 @@ export function ProductPhoto({ product, as: Tag = "div", className = "", decorat
           src={product.image}
           alt={decorative ? "" : product.title}
           fill
-          sizes="(max-width: 600px) 50vw, 320px"
+          sizes={sizes}
         />
       ) : <span aria-hidden="true">Фото товара</span>}
     </Tag>

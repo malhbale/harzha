@@ -1,16 +1,25 @@
-.card { display:grid; margin:clamp(24px,6vh,72px) auto; max-width:940px; padding:24px 16px; border-radius:var(--panel); background:var(--surface); box-shadow:var(--raised); }
-.photo { background:url("/demo/dress.webp") center / cover; border-radius:var(--radius-lg); }
-.form { display:grid; align-content:center; gap:20px; min-width:0; width:100%; max-width:28rem; margin:auto; }
-.form h1 { font-size:clamp(1.75rem,3vw,2.25rem); font-weight:750; letter-spacing:-.05em; line-height:1.2; margin-bottom:8px; }
-.form label { font-size:.9375rem; font-weight:650; }
-.form .field { margin-top:8px; }
-.field button,.form a { font-size:.875rem; font-weight:700; color:var(--accent-text); min-height:44px; }
-.form a { text-decoration:underline; display:inline-flex; align-items:center; }
-.form small,.form p:not([role]) { color:var(--muted); font-size:.875rem; }
-.form small { display:block; margin-top:6px; overflow-wrap:anywhere; }
-.form p:last-child { text-align:center; }
-@media(min-width:800px) {
-  .card { grid-template-columns:42% minmax(0,1fr); padding:12px; }
-  .form { padding:clamp(28px,4vw,48px) 28px; min-height:510px; }
+.card {
+  width: min(100%, 30rem);
+  margin: clamp(32px, 8vh, 96px) auto 48px;
+  padding: clamp(24px, 4vw, 40px);
+  border-radius: var(--panel);
+  border: 1px solid var(--line);
+  background: var(--surface);
 }
-.field button { flex:none; white-space:nowrap; }
+.form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 22px; }
+.heading { margin-bottom: 4px; }
+.heading h1 { font-size: clamp(1.75rem, 3.8vw, 2rem); font-weight: 780; letter-spacing: -.045em; line-height: 1.15; }
+.heading p { margin-top: 12px; color: var(--muted); font-size: .9375rem; }
+.form label { font-size: .9375rem; font-weight: 680; }
+.field { margin-top: 7px; }
+.field button, .alternative a { font-size: .875rem; font-weight: 700; color: var(--accent-text); min-height: 44px; }
+.field button { flex: none; }
+.field[data-error=true] { border-color: var(--error); }
+.form small, .alternative { color: var(--muted); font-size: .875rem; }
+.form small { display: block; margin-top: 7px; overflow-wrap: anywhere; }
+.form small[data-error=true] { color: var(--error); }
+.alternative { margin-top: -10px; text-align: center; }
+.alternative a { display: inline-flex; align-items: center; text-decoration: underline; }
+@media (max-width: 560px) {
+  .card { margin-top: clamp(24px, 5vh, 48px); padding: 0; border: 0; background: transparent; }
+}

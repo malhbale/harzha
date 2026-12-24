@@ -2,7 +2,7 @@ import type { Shop } from "../model/types";
 
 export const demoShop: Shop = {
   slug: "demo",
-  name: "MILA",
-  description: "Базовая одежда на каждый день",
-  deliveryInfo: "Условия доставки уточняются у продавца.",
+  name: "Полка",
+  description: "Вещи для дома, работы и отдыха.",
+  deliveryInfo: "Это демо-витрина. Можно собрать корзину и скопировать пример заказа. В своём магазине укажите здесь способы доставки и оплаты.",
 };

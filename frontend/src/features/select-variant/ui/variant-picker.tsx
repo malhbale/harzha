@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { ProductPhoto, type Product, type ProductVariant } from "@/entities/product";
+import type { Product, ProductVariant } from "@/entities/product";
 import { Icon } from "@/shared/ui/icon";
 import { formatCompactRubles } from "@/shared/lib/money";
 import {
@@ -9,26 +9,13 @@ import {
   variantProperties, type ProductAttribute,
 } from "@/shared/model/product";
 import { matchesChoiceQuery } from "@/shared/model/product-search";
+import { ProductGallery } from "./product-gallery";
 import s from "./variant-picker.module.css";
 
 interface Props {
   product: Product;
   onAdd: (variantId: string) => void;
   preferredId?: string;
-}
-
-function Gallery({ product }: { product: Product }) {
-  const [index, setIndex] = useState(0);
-  const photos = [product.image, ...(product.gallery ?? [])];
-  return <div className={s.gallery}>
-    <ProductPhoto product={{ ...product, image: photos[index] }} className={s.photo} loading="eager" />
-    {photos.length > 1 && <div role="group" aria-label="Фотографии товара" className={s.thumbs}>
-      {photos.map((src, i) => <button key={src} aria-pressed={i === index}
-        onClick={() => setIndex(i)} aria-label={`Фото ${i + 1} из ${photos.length}`}>
-        <img src={src} alt="" />
-      </button>)}
-    </div>}
-  </div>;
 }
 
 function Swatch({ color }: { color?: string }) {
@@ -57,6 +44,7 @@ function ConfiguredChoices({ product, current, onChoose }: {
   const summary = useRef<HTMLElement>(null);
   const choices = product.variants.map(variant => ({ variant, fields: variantProperties(product, variant) }));
   const visible = choices.filter(({ fields }) => matchesChoiceQuery(fields, query));
+  const many = choices.length > 4;
 
   function choose(variant: ProductVariant) {
     if (!variant.inStock) return;
@@ -66,34 +54,37 @@ function ConfiguredChoices({ product, current, onChoose }: {
     summary.current?.focus();
   }
 
+  const list = <div role="group" aria-label="Сочетания параметров" className={s.combinationList}>
+    {visible.map(({ variant, fields }) => {
+      const active = variant.id === current?.id;
+      return <button type="button" className={`option ${s.combination}`} key={variant.id} aria-pressed={active}
+        disabled={!variant.inStock} onClick={() => choose(variant)}>
+        <ChoiceFields fields={fields} swatch={variant.swatch} />
+        <span className={s.combinationPrice}>
+          <strong>{formatCompactRubles(variantPrice(product, variant))}</strong>
+          <span>{variant.inStock ? active ? "Выбран" : "В наличии" : "Нет в наличии"}</span>
+          {active && <Icon name="check" size={18} />}
+        </span>
+      </button>;
+    })}
+    {!visible.length && <p role="status">Подходящих вариантов нет</p>}
+  </div>;
+
   return <div className={s.configured}>
-    {current && <div className={s.current} aria-live="polite">
+    <h4>Варианты</h4>
+    {(many || choices.length === 1) && current && <div className={s.current} aria-live="polite">
       <ChoiceFields fields={variantProperties(product, current)} swatch={current.swatch} />
+      <p className={s.currentState}>{current.inStock ? "В наличии" : "Нет в наличии"}</p>
     </div>}
-    {!current?.inStock && <p role="status">Нет в наличии</p>}
-    {choices.length > 1 && <details ref={details} className={s.combinations}>
-      <summary ref={summary}>Другие варианты <Icon name="down" size={18} /></summary>
-      {choices.length > 8 && <label className="control">
+    {many ? <details ref={details} className={s.combinations}>
+      <summary ref={summary}><span>Другие варианты <small>{choices.length}</small></span><Icon name="down" size={18} /></summary>
+      {choices.length > 8 && <label className={`control ${s.variantSearch}`}>
         <Icon name="search" size={18} />
         <input type="search" value={query} onChange={event => setQuery(event.target.value)} maxLength={100}
           aria-label="Поиск по вариантам" placeholder="Поиск по вариантам" />
       </label>}
-      <div role="group" aria-label="Сочетания параметров" className={s.combinationList}>
-        {visible.map(({ variant, fields }) => {
-          const active = variant.id === current?.id;
-          return <button type="button" className={`option ${s.combination}`} key={variant.id} aria-pressed={active}
-            disabled={!variant.inStock} onClick={() => choose(variant)}>
-            <ChoiceFields fields={fields} swatch={variant.swatch} />
-            <span className={s.combinationPrice}>
-              <strong>{formatCompactRubles(variantPrice(product, variant))}</strong>
-              {!variant.inStock && <span>Нет в наличии</span>}
-              {active && <Icon name="check" size={18} />}
-            </span>
-          </button>;
-        })}
-        {!visible.length && <p role="status">Подходящих вариантов нет</p>}
-      </div>
-    </details>}
+      {list}
+    </details> : choices.length > 1 && list}
   </div>;
 }
 
@@ -115,19 +106,13 @@ export function VariantPicker({ product, onAdd, preferredId }: Props) {
 
   return <section className={s.picker}>
     <div className={s.summary}>
-      <Gallery product={product} />
-      <div>
-        <span className={s.sku}>Арт. {product.sku}</span>
+      <ProductGallery product={product} />
+      <div className={s.identity}>
+        {product.sku && <span className={s.sku}>Арт. {product.sku}</span>}
         <h3>{product.title}</h3>
-        <strong aria-live="polite">{productPriceLabel(product, current ? [current] : undefined)}</strong>
-        {product.description && <p>{product.description}</p>}
+        <strong className={s.mainPrice} aria-live="polite">{productPriceLabel(product, current ? [current] : undefined)}</strong>
       </div>
     </div>
-    {!!product.attributes?.length && <dl className={s.attributes}>
-      {product.attributes.map(field => <div key={field.name + "|" + (field.unit ?? "")}>
-        <dt>{field.name}</dt><dd>{propertyValue(field)}</dd>
-      </div>)}
-    </dl>}
     {product.options?.length ? <ConfiguredChoices product={product} current={current} onChoose={setVariantId} />
       : product.options || product.variants.length <= 1 ? <>
         {!product.options && current && variantLabel(product, current) && <p>
@@ -152,15 +137,25 @@ export function VariantPicker({ product, onAdd, preferredId }: Props) {
       <fieldset>
         <legend>Размер</legend>
         <div className={s.choices}>
-          {variants.map(v => <button className="option" key={v.id} disabled={!v.inStock}
+          {variants.map(v => <button className={`option ${s.legacySize}`} key={v.id} disabled={!v.inStock}
+            aria-label={v.inStock ? v.size : `${v.size} — нет в наличии`} aria-describedby={`size-price-${v.id}`}
             aria-pressed={v.id === selected?.id} onClick={() => setSize(v.size)}>
-            {v.size}{!v.inStock && <span className="sr-only"> — нет в наличии</span>}{v.id === selected?.id && <Icon name="check" size={16} />}
+            <span>{v.size} {v.id === selected?.id && <Icon name="check" size={16} />}</span>
+            <small id={`size-price-${v.id}`}>{formatCompactRubles(variantPrice(product, v))}{!v.inStock && " · нет в наличии"}</small>
           </button>)}
         </div>
         {!selected && <p role="status">{!available.length ? "Нет в наличии" : variants.some(v => v.inStock)
           ? `Размер ${size} недоступен для этого цвета. Выберите другой размер.`
           : "Этот цвет закончился. Выберите другой цвет."}</p>}
       </fieldset></>}
+    {(product.description || !!product.attributes?.length) && <div className={s.productInfo}>
+      {product.description && <p>{product.description}</p>}
+      {!!product.attributes?.length && <dl className={s.attributes}>
+        {product.attributes.map(field => <div key={field.name + "|" + (field.unit ?? "")}>
+          <dt>{field.name}</dt><dd>{propertyValue(field)}</dd>
+        </div>)}
+      </dl>}
+    </div>}
     <div className={s.purchase}>
       <button className="primary-button" disabled={!selected} onClick={() => selected && onAdd(selected.id)}>
         <Icon name="bag" size={20} /> В корзину

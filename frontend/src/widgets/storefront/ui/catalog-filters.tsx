@@ -25,43 +25,56 @@ function without(selection: CatalogSelection, key: string): CatalogSelection {
   return next;
 }
 
-function FilterChoices({ facets, selection, onChange }: Props) {
+type ResultCounter = { countMatches: (selection: CatalogSelection) => number };
+
+function FilterChoices({ facets, selection, onChange, countMatches }: Props & ResultCounter) {
   const [draft, setDraft] = useState(selection);
+  const count = countMatches(draft);
   return <div className={s.choices}>
     {facets.map(facet => {
       const current = selectedValue(facet, draft);
-      return <details className={s.group} key={facet.key} open={facets.length === 1 || undefined}>
+      const options = <div className={s.values} role="group" aria-label={facetName(facet)}>
+          {facet.values.map(value => {
+            const active = current?.key === value.key;
+            return <button className="option" key={value.key} aria-pressed={active}
+              onClick={() => setDraft(previous => active ? without(previous, facet.key) : { ...previous, [facet.key]: value.key })}>
+              {value.value}{active && <ShopIcon name="check" size={16} />}
+            </button>;
+          })}
+        </div>;
+      if (facet.values.length <= 6) return <section className={s.group} key={facet.key}>
+        <h3>{facetName(facet)}</h3>
+        {options}
+      </section>;
+      return <details className={s.group} key={facet.key}>
         <summary>
           <span>{facetName(facet)}{current && <small>{current.value}</small>}</span>
           <ShopIcon name="down" size={18} />
         </summary>
-        <div className={s.values} role="group" aria-label={facetName(facet)}>
-          {facet.values.map(value => {
-            const active = current?.key === value.key;
-            return <button className="option" key={value.key} aria-pressed={active}
-              onClick={() => setDraft(active ? without(draft, facet.key) : { ...draft, [facet.key]: value.key })}>
-              {value.value}{active && <ShopIcon name="check" size={16} />}
-            </button>;
-          })}
-        </div>
+        {options}
       </details>;
     })}
     <div className={s.apply}>
+      <div className={s.preview}>
+        <span role="status">Найдено товаров: {count}</span>
+        <button className={s.reset} onClick={() => setDraft({})}>Сбросить</button>
+      </div>
       <button className="primary-button" onClick={() => onChange(draft)}>Применить фильтры</button>
     </div>
   </div>;
 }
 
-export function CatalogFilters({ facets, selection, onChange }: Props) {
+export function CatalogFilters({ facets, selection, onChange, countMatches }: Props & ResultCounter) {
   const [open, setOpen] = useState(false);
   const count = Object.keys(selection).length;
   return <>
-    <button className={`option ${s.trigger}`} aria-haspopup="dialog" aria-expanded={open}
+    <button className={`secondary-button ${s.trigger}`} aria-haspopup="dialog" aria-expanded={open}
       data-active={count > 0} onClick={event => { event.currentTarget.focus(); setOpen(true); }}>
       <ShopIcon name="filter" />Фильтры{count > 0 && <span> · {count}</span>}
     </button>
     {open && <Sheet title="Фильтры каталога" onClose={() => setOpen(false)}>
-      <FilterChoices facets={facets} selection={selection} onChange={next => { onChange(next); setOpen(false); }} />
+      <FilterChoices facets={facets} selection={selection} countMatches={countMatches}
+        onChange={next => { onChange(next); setOpen(false); }} />
     </Sheet>}
   </>;
 }

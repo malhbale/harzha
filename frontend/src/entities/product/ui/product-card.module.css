@@ -1,36 +1,76 @@
 .product {
-  position:relative;
-  display:flex;
-  flex-direction:column;
-  min-width:0;
-  padding:8px;
-  border-radius:var(--panel);
-  background:var(--surface);
-  color:var(--text);
-  box-shadow:var(--raised);
-}
-:global([data-custom=true]) .product { box-shadow:0 4px 12px #1515181a; }
-.picture { border-radius:var(--radius-lg); }
-.picture img { transition:transform var(--ease); }
-.save { position:absolute; z-index:1; top:16px; right:16px; width:44px; height:44px; display:grid; place-items:center; border-radius:50%; background:var(--canvas); color:var(--text); }
-.details { display:flex; flex:1; flex-direction:column; padding:12px 6px 4px; }
-.details h3 { font-weight:650; letter-spacing:-.02em; }
-.details h3 button { text-align:left; }
-.details h3 button::after { position:absolute; inset:0; content:""; border-radius:var(--radius-lg); }
-.details p { color:var(--muted); font-size:.875rem; margin-block:3px 8px; }
-.details > div { margin-top:auto; display:flex; align-items:center; flex-wrap:wrap; justify-content:space-between; gap:6px; }
-.details strong { font-size:1.125rem; overflow-wrap:anywhere; font-variant-numeric:tabular-nums; }
-.details > div button { position:relative; color:var(--accent-text); box-shadow:var(--lift-sm); }
-@media(hover:hover) and (prefers-reduced-motion:no-preference) {
-  .product:has(h3 button:hover) img { transform:scale(1.035); }
-}
-@container shop (max-width:660px) {
-  .product { padding:6px; border-radius:20px; }
-  .save { top:11px; right:11px; }
-  .details h3 { font-size:.9375rem; }
-  .details strong { font-size:1rem; }
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  isolation: isolate;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  color: var(--text);
 }
 
-.save[aria-pressed=true] { color:var(--accent-text); background:var(--accent-soft); }
+.product .picture {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 4 / 5;
+  border-radius: calc(var(--radius-lg) - 1px) calc(var(--radius-lg) - 1px) 0 0;
+  color: var(--muted);
+  font-size: .8125rem;
+  overflow: hidden;
+}
 
-.product :focus-visible { outline-color:var(--focus); box-shadow:0 0 0 6px var(--canvas); }
+.picture:has(> span) { background: var(--inset) !important; }
+.picture img { transition: transform 200ms ease; }
+.uploaded { --product-photo-background: var(--inset); }
+.uploaded img { object-fit: contain; }
+
+.details {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  padding: clamp(10px, 1.65cqi, 18px);
+}
+
+.category, .variants, .unavailable { color: var(--muted); font-size: .8125rem; overflow-wrap: anywhere; }
+.details h3 { margin-top: 3px; font-size: 1rem; line-height: 1.35; font-weight: 750; letter-spacing: -.025em; }
+.open { min-height: 44px; text-align: left; }
+.open::after { position: absolute; inset: 0; content: ""; border-radius: var(--radius-lg); }
+.open:focus-visible { outline: none; }
+.open:focus-visible::after { outline: 2px solid var(--focus); outline-offset: 3px; box-shadow: 0 0 0 3px var(--surface); }
+.variants { margin-block: 0 6px; }
+
+.purchase { display: grid; align-content: end; gap: 9px; margin-top: auto; padding-top: 6px; }
+.purchase strong { font-size: clamp(1.0625rem, 1.8cqi, 1.3125rem); font-variant-numeric: tabular-nums; letter-spacing: -.025em; }
+.purchase button { position: relative; z-index: 1; width: 100%; padding-inline: 8px; }
+.unavailable { display: flex; align-items: center; min-height: 48px; }
+
+.save {
+  position: absolute;
+  z-index: 1;
+  top: 8px;
+  right: 8px;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--text);
+}
+
+.save[aria-pressed=true] { border-color: var(--accent-text); background: var(--accent-soft); color: var(--accent-text); }
+.save:focus-visible { box-shadow: 0 0 0 3px var(--surface); }
+
+@container shop (width < 22rem) {
+  .chooseSuffix { display: none; }
+}
+@media (hover: hover) {
+  .open:hover { text-decoration: underline; }
+  .product:has(.open:hover) .picture:not(.uploaded) img { transform: scale(1.035); }
+  .save:hover { background: var(--accent-soft); color: var(--accent-text); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .product:has(.open:hover) .picture img { transform: none; }
+}

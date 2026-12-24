@@ -6,22 +6,39 @@ import { Collection } from "./collection";
 import s from "./home.module.css";
 
 export async function HomePage() {
-  const name = await currentShop();
+  const owner = await currentShop();
   return <main className="home-shell">
-    <PlatformHeader login={!name} />
+    <PlatformHeader login={!owner} />
     <section className={s.hero}>
-      <div>
-        <p className={s.kicker}>Витрины для магазинов одежды</p>
-        <h1>Ваш магазин<br /><em>в одной ссылке</em></h1>
-        <p className={s.intro}>Соберите каталог, поделитесь ссылкой и&nbsp;принимайте заказы в&nbsp;WhatsApp или Telegram.</p>
+      <div className={s.intro}>
+        <p className={s.kicker}>Конструктор витрин</p>
+        <h1>Ваш магазин<br />в одной ссылке<span>.</span></h1>
+        <p className={s.description}>Соберите каталог, поделитесь ссылкой и&nbsp;принимайте заказы в&nbsp;WhatsApp или&nbsp;Telegram.</p>
         <div className={s.actions}>
-          <Link className="primary-button" href={name ? "/dashboard" : "/register"}>
-            {name ? "Мой магазин" : "Создать магазин"} <Icon name="right" />
+          <Link className="primary-button" href={owner ? "/dashboard" : "/register"}>
+            {owner ? "Мой магазин" : "Создать магазин"} <Icon name="right" size={19} />
           </Link>
           <Link className="secondary-button" href="/demo">Открыть демо-витрину</Link>
         </div>
       </div>
       <Collection />
+    </section>
+    <section className={s.steps} aria-label="Как работает Harzha">
+      <div>
+        <Icon name="products" size={24} />
+        <h2>Добавьте товары</h2>
+        <p>Для книги достаточно фото, названия, категории и цены. Для кофе можно добавить вес и помол.</p>
+      </div>
+      <div>
+        <Icon name="design" size={24} />
+        <h2>Оформите витрину</h2>
+        <p>Выберите цвета и добавьте логотип. Посмотрите, как магазин выглядит на телефоне, и опубликуйте его.</p>
+      </div>
+      <div>
+        <Icon name="bag" size={24} />
+        <h2>Получайте заказы</h2>
+        <p>Покупатель без регистрации соберёт корзину и отправит вам список товаров с ценами в мессенджере.</p>
+      </div>
     </section>
   </main>;
 }
