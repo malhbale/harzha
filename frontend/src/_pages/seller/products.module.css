@@ -1,13 +1,16 @@
 .layout {
+  --detail-width: clamp(315px, 25vw, 390px);
+  --column-gap: clamp(18px, 2vw, 34px);
   display: grid;
-  grid-template-columns: minmax(0, 1fr) clamp(315px, 25vw, 390px);
+  grid-template-columns: minmax(0, 1fr) var(--detail-width);
   align-items: start;
-  gap: clamp(18px, 2vw, 34px);
+  gap: var(--column-gap);
   width: 100%;
   min-height: 100%;
 }
 .center, .catalog, .detail, .cards li { min-width: 0; }
 .catalog { scroll-margin-block: 20px 100px; }
+.center > :first-child + .catalog { padding-block-start: 10px; }
 
 .toolbar, .toolbarActions, .filters, .cardTop, .cardBottom, .between,
 .pagination, .paginationActions, .detailTop, .detailActions, .dialogActions {
@@ -288,6 +291,13 @@
   .toolbar { gap: 8px; }
   .toolbarActions { margin-inline-start: 0; }
   .detail { padding: 16px; }
+}
+@media (min-width: 1161px) {
+  .layout:has(.center > :first-child + .catalog) {
+    grid-template-columns: minmax(0, calc((100% - var(--detail-width) - var(--column-gap)) * .88)) var(--detail-width);
+    column-gap: calc(var(--column-gap) + 16px);
+    justify-content: center;
+  }
 }
 @media (min-width: 1301px) {
   .center { display: flex; flex-direction: column; align-self: stretch; }
