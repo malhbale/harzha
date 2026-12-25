@@ -1,52 +1,68 @@
-.editor,
-.section,
-.rows,
-.preview,
-.previewContent { display: grid; min-width: 0; gap: 12px; }
-.editor { width: 100%; gap: 20px; }
+.editor, .section, .rows, .preview, .previewContent { display: grid; min-width: 0; gap: 8px; }
+.editor { width: 100%; gap: 12px; }
+.axes { min-width: 0; padding-block-end: 8px; border-bottom: 1px solid var(--line); }
+.axes summary span { min-width: 0; overflow-wrap: anywhere; }
+.axes[open] summary svg { transform: rotate(180deg); }
+.axes .section { padding-block-start: 4px; }
 .section > button { justify-self: start; }
 .section :is(h4, p) { margin: 0; }
+.section h4, .preview h4 { font-size: .9375rem; font-weight: 800; }
 .hint { color: var(--muted); font-size: .875rem; overflow-wrap: anywhere; }
 .row {
-  min-width: 0;
   display: grid;
-  gap: 10px;
+  min-width: 0;
+  gap: 8px;
   border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
-  padding: 12px;
+  border-radius: var(--radius);
+  padding: 10px;
   background: var(--canvas);
 }
 .row legend { padding-inline: 4px; font-size: .875rem; font-weight: 750; }
-.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: 10px; align-items: start; }
-.field { display: grid; gap: 6px; min-width: 0; font-size: .875rem; font-weight: 700; }
-.error { color: var(--error); font-size: .875rem; font-weight: 600; }
-.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.75rem), 1fr)); gap: 8px; align-items: start; }
+.field { display: grid; gap: 5px; min-width: 0; font-size: .875rem; font-weight: 700; }
+.error { color: var(--error); font-size: .875rem; font-weight: 650; }
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .actions button { max-width: 100%; }
 .actions svg { flex: none; }
 .preview {
-  padding: 12px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  background: var(--inset);
+  align-self: start;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--canvas);
   overflow-wrap: anywhere;
 }
 .preview h4 { scroll-margin-block-start: 16px; }
-.previewChoice { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; }
-.previewChoice label { flex: 1 1 10rem; }
+.previewChoice { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 6px; }
+.previewChoice > .field { flex: 1 1 9rem; }
 .previewChoice button { min-height: 48px; padding-inline: 8px; }
 .previewViews button { padding-inline: 8px; }
 .previewContent {
-  padding: 12px;
-  border-radius: var(--radius);
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-inline-start: 3px solid var(--line);
+  border-radius: var(--radius-sm);
   background: var(--surface);
-  animation: preview-update .16s ease-out;
+  animation: preview-update 220ms ease-out;
 }
-.previewValues { display: grid; gap: 6px; }
-.previewValues div, .previewMeta { display: flex; flex-wrap: wrap; gap: 2px 12px; }
+.previewValues { display: grid; gap: 4px; }
+.previewValues div, .previewMeta { display: flex; flex-wrap: wrap; gap: 2px 8px; }
 .previewValues dt { color: var(--muted); }
-.previewValues dd { margin: 0; font-weight: 700; }
+.previewValues dd { margin: 0; font-weight: 750; }
 .previewMeta { justify-content: space-between; font-size: .875rem; }
 .message { white-space: pre-wrap; }
 .dialogActions { margin-block-start: 16px; }
-@keyframes preview-update { from { background: var(--accent-soft); } }
+@container editor (min-width: 49rem) {
+  .editor {
+    grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+    grid-template-areas: "axes preview" "variants preview";
+    column-gap: 16px;
+  }
+  .axes { grid-area: axes; }
+  .preview { grid-area: preview; position: sticky; inset-block-start: 16px; }
+  .variantSection { grid-area: variants; }
+}
+@keyframes preview-update {
+  from { background: var(--accent-soft); border-inline-start-color: var(--accent-fill); }
+}
 @media (prefers-reduced-motion: reduce) { .previewContent { animation: none; } }

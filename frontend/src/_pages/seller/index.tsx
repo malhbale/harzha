@@ -24,8 +24,5 @@ export async function DashboardPage() {
   const owner = await currentShop();
   if (!owner) redirect("/login");
   const { catalog } = store();
-  return <Dashboard key={owner} owner={owner} initial={{
-    items: catalog.editorItems(owner), published: catalog.published(owner), appearance: catalog.appearance(owner),
-    categories: catalog.categories(owner), settings: catalog.settings(owner),
-  }} />;
+  return <Dashboard key={owner} owner={owner} initial={catalog.editorSnapshot(owner)} />;
 }

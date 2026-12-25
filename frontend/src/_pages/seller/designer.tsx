@@ -1,12 +1,20 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import type { Product } from "@/entities/product";
 import { sellerShop } from "@/entities/shop";
 import type { Accent, Appearance, ShopSettings } from "@/shared/model/appearance";
 import { Feedback } from "@/shared/ui/feedback";
 import { Icon } from "@/shared/ui/icon";
-import { ShopLogo, Storefront } from "@/widgets/storefront";
+import { Storefront } from "@/widgets/storefront";
+import { AppearanceConflict, useChangedFields, type AppearanceSaveProps } from "./appearance-feedback";
 import type { Send } from "./dashboard";
 import styles from "./dashboard.module.css";
+
+const presets = [
+  { title: "Светлый", background: "#f8f9fb", accent: "coral", sample: "#ca3929", hint: "Коралловый акцент" },
+  { title: "Песочный", background: "#e8dfd3", accent: "coral", sample: "#ca3929", hint: "Коралловый акцент" },
+  { title: "Шалфей", background: "#d9e3d4", accent: "olive", sample: "#486330", hint: "Оливковый акцент" },
+  { title: "Графит", background: "#191b18", accent: "coral", sample: "#ff8975", hint: "Коралловый акцент" },
+] as const;
 
 const palette = [
   ["#f7f6f2", "Молочный"], ["#ffffff", "Белый"], ["#e8dfd3", "Песочный"],
@@ -18,8 +26,9 @@ const accents = [
   { value: "coral", label: "Коралловый" },
   { value: "olive", label: "Оливковый" },
 ] as const;
+const hexColor = /^#[a-f0-9]{6}$/i;
 
-type Props = {
+type Props = AppearanceSaveProps & {
   owner: string;
   products: Product[];
   saved: Appearance;
@@ -36,7 +45,9 @@ type ImageSlot = "cover" | "logo";
 type ImageDraft = { file: File; url: string } | null;
 
 function useImage(saved?: string) {
-  const [draft, setDraft] = useState<ImageDraft>();
+  const [stored, setDraft] = useState<ImageDraft>();
+  const draft = stored === null && !saved ? undefined : stored;
+  if (draft !== stored) setDraft(draft);
   useEffect(() => () => { if (draft) URL.revokeObjectURL(draft.url); }, [draft]);
   return {
     src: draft === undefined ? saved : draft?.url,
@@ -52,91 +63,63 @@ function useImage(saved?: string) {
   };
 }
 
-export function Designer({ owner, products, saved, settings, send, busy, saving, error, setDirty, clearError }: Props) {
+export function Designer({
+  active, owner, products, saved, settings, published, hasConflict, onResolve, afterSave, send, busy, saving, error, setDirty, clearError,
+}: Props) {
   const cover = useImage(saved.cover);
   const logo = useImage(saved.logo);
-  const [title, setTitle] = useState<string>();
-  const [color, setColor] = useState<string>();
-  const [accentDraft, setAccent] = useState<Accent>();
+  const base = { headline: saved.headline ?? "", background: saved.background.toLowerCase(), accent: saved.accent ?? "coral" };
+  const { draft, update: updateDraft, reset: resetDraft } = useChangedFields(base);
   const [warning, setWarning] = useState<ImageSlot>();
-  const [success, setSuccess] = useState(false);
+  const [result, setResult] = useState<"saved" | "cancelled" | "review">();
   const [view, setView] = useState<"edit" | "preview">("edit");
   const designer = useRef<HTMLDivElement>(null);
   const saveButton = useRef<HTMLButtonElement>(null);
-  const formElement = useRef<HTMLFormElement>(null);
-  const viewSwitch = useRef<HTMLDivElement>(null);
-  const actionBar = useRef<HTMLDivElement>(null);
-  const defaultTitle = saved.headline ?? "";
-  const headline = title ?? defaultTitle;
-  const hex = color ?? saved.background;
-  const valid = /^#[a-f0-9]{6}$/i.test(hex);
-  const background = valid ? hex.toLowerCase() : saved.background;
-  const savedAccent = saved.accent ?? "coral";
-  const accent = accentDraft ?? savedAccent;
-  const changed = headline !== defaultTitle || cover.changed || logo.changed ||
-    hex.toLowerCase() !== saved.background.toLowerCase() || accent !== savedAccent;
+  const pulse = useRef<HTMLSpanElement>(null);
+  const { headline, background: hex, accent } = { ...base, ...draft };
+  const valid = hexColor.test(hex);
+  const background = valid ? hex : base.background;
+  const changed = Object.keys(draft).length > 0 || cover.changed || logo.changed;
+  const selectedPreset = presets.find(preset => valid && background === preset.background && accent === preset.accent);
 
   useEffect(() => { setDirty(changed); }, [changed, setDirty]);
-
-  const revealField = useCallback(() => {
-    const active = document.activeElement;
-    if (!(active instanceof HTMLElement) || !formElement.current?.contains(active)) return;
-    const bounds = (active.closest("label") ?? active).getBoundingClientRect();
-    const viewport = window.visualViewport;
-    const viewportTop = viewport?.offsetTop ?? 0;
-    const viewportBottom = viewportTop + (viewport?.height ?? window.innerHeight);
-    const switchBounds = viewSwitch.current?.getBoundingClientRect();
-    const actionBounds = actionBar.current?.getBoundingClientRect();
-    const top = Math.max(viewportTop, switchBounds?.bottom ?? 0) + 8;
-    const bottom = Math.min(viewportBottom, actionBounds?.top ?? viewportBottom) - 8;
-
-    if (bottom - top < bounds.height) return;
-    let targetBottom = bounds.bottom;
-    if (active.getAttribute("aria-invalid") === "true") {
-      const descriptions = active.getAttribute("aria-describedby")?.split(/\s+/) ?? [];
-      for (const id of descriptions) {
-        const descriptionBottom = document.getElementById(id)?.getBoundingClientRect().bottom ?? targetBottom;
-        if (descriptionBottom - bounds.top <= bottom - top) {
-          targetBottom = Math.max(targetBottom, descriptionBottom);
-        }
-      }
-    }
-
-    if (targetBottom > bottom) window.scrollBy(0, targetBottom - bottom);
-    else if (bounds.top < top) window.scrollBy(0, bounds.top - top);
-  }, []);
-
   useEffect(() => {
-    const observer = new ResizeObserver(revealField);
-    if (actionBar.current) observer.observe(actionBar.current);
-    if (viewSwitch.current) observer.observe(viewSwitch.current);
-    const viewport = window.visualViewport;
-    viewport?.addEventListener("resize", revealField);
-    return () => {
-      observer.disconnect();
-      viewport?.removeEventListener("resize", revealField);
-    };
-  }, [revealField]);
-
-  useEffect(() => {
-    if (valid && !warning) return;
-    const frame = requestAnimationFrame(revealField);
-    return () => cancelAnimationFrame(frame);
-  }, [valid, warning, revealField]);
+    if (!changed || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const animation = pulse.current?.animate([
+      { opacity: 0, transform: "scaleX(.25)" },
+      { opacity: .9, transform: "scaleX(1)", offset: .48 },
+      { opacity: 0, transform: "scaleX(1)" },
+    ], { duration: 230, easing: "ease-out" });
+    return () => animation?.cancel();
+  }, [accent, background, changed, cover.src, headline, logo.src, view]);
 
   function clearMessages() {
     clearError();
     setWarning(undefined);
-    setSuccess(false);
+    setResult(previous => previous === "review" ? previous : undefined);
+  }
+
+  function changeColor(value: string) {
+    clearMessages();
+    updateDraft({ background: hexColor.test(value) ? value.toLowerCase() : value });
   }
 
   function reset() {
     clearMessages();
+    setResult(undefined);
     cover.reset();
     logo.reset();
-    setTitle(undefined);
-    setColor(undefined);
-    setAccent(undefined);
+    resetDraft();
+  }
+
+  function resolve(choice: "discard" | "keep") {
+    if (choice === "discard") reset();
+    else {
+      clearError();
+      setResult("review");
+    }
+    onResolve(choice);
+    requestAnimationFrame(() => saveButton.current?.focus());
   }
 
   async function save() {
@@ -149,7 +132,7 @@ export function Designer({ owner, products, saved, settings, send, busy, saving,
     logo.append(form, "logo");
     if (await send("appearance", form)) {
       reset();
-      setSuccess(true);
+      setResult("saved");
     }
   }
 
@@ -167,9 +150,8 @@ export function Designer({ owner, products, saved, settings, send, busy, saving,
         <label className={`secondary-button ${styles.upload}`} data-disabled={busy}>
           <Icon name="upload" size={18} /> {image.src ? "Заменить" : "Загрузить"} {label}
           <input type="file" accept="image/jpeg,image/png,image/webp" disabled={busy}
-              aria-invalid={warning === slot}
-              aria-describedby={slot + "-upload-help" + (warning === slot ? " " + slot + "-upload-error" : "")}
-              onChange={event => {
+            aria-invalid={warning === slot} aria-describedby={slot + "-upload-help" + (warning === slot ? " " + slot + "-upload-error" : "")}
+            onChange={event => {
               const file = event.target.files?.[0];
               if (!file) return;
               event.target.value = "";
@@ -193,104 +175,135 @@ export function Designer({ owner, products, saved, settings, send, busy, saving,
     </>;
   }
 
-  const status = success ? "Оформление сохранено." : !valid ? "Исправьте код цвета (HEX)."
-    : warning ? "Проверьте выбранное изображение." : changed ? "Есть несохранённые изменения" : "Все изменения сохранены";
+  const status = result === "saved" ? (published ? "Оформление сохранено и обновлено на витрине." : "Оформление сохранено.")
+    : result === "cancelled" ? "Изменения отменены."
+    : !valid ? "Исправьте код цвета (HEX)."
+    : warning ? "Проверьте выбранное изображение."
+    : result === "review" ? (changed ? "Проверьте значения. Сохранение применит ваши правки поверх новой версии."
+      : "Ваши правки совпадают с сохранённым оформлением.")
+    : changed ? "Есть несохранённые изменения." : undefined;
 
-  return <div ref={designer} className={styles.designer} data-view={view}>
-    <div ref={viewSwitch} className={styles.viewSwitch} role="group" aria-label="Режим конструктора">
-      <button className="option" type="button" aria-controls="appearance-form" aria-pressed={view === "edit"} onClick={() => show("edit")}>
-        <Icon name="edit" size={18} /> Оформление
-      </button>
-      <button className="option" type="button" aria-controls="appearance-preview" aria-pressed={view === "preview"} onClick={() => show("preview")}>
-        <Icon name="phone" size={18} /> Предпросмотр
-      </button>
-    </div>
-    <form id="appearance-form" ref={formElement} className={styles.designForm}
-      onFocus={() => requestAnimationFrame(revealField)} onSubmit={event => {
-      event.preventDefault();
-      if (!busy && changed && valid && !warning) void save();
-    }}>
-      <fieldset disabled={busy}>
-        <section className={styles.panel} aria-labelledby="cover-title">
-          <h2 id="cover-title">Обложка магазина</h2>
-          {cover.src ? <img className={styles.cover} src={cover.src} alt="Обложка магазина" />
-            : <p className={styles.muted}>Без обложки покупатель сразу увидит каталог.</p>}
-          {upload("cover")}
-          <label className={styles.field}>Заголовок обложки
-            <input className="control" maxLength={40} value={headline} placeholder="Без заголовка"
-              onChange={event => { clearMessages(); setTitle(event.target.value); }} />
-          </label>
-        </section>
-        <section className={styles.panel} aria-labelledby="logo-title">
-          <h2 id="logo-title">Логотип</h2>
-          <div className={styles.logoSection}>
-            <div className={styles.avatar} aria-hidden="true"><ShopLogo name={owner} src={logo.src} /></div>
-            <div className={styles.uploadTools}>{upload("logo")}</div>
-          </div>
-        </section>
-        <section className={styles.panel} aria-labelledby="background-title">
-          <h2 id="background-title">Цвета витрины</h2>
-          <h3 className={styles.designLabel}>Фон страницы</h3>
-          <div className={styles.palette} role="group" aria-label="Готовые цвета фона">
-            {palette.map(([value, name]) => <button key={value} type="button" className={styles.swatch}
-              style={{ backgroundColor: value }} title={name} aria-label={name} aria-pressed={valid && background === value}
-              onClick={() => { clearMessages(); setColor(value); }}>
-              {valid && background === value && <span><Icon name="check" size={16} /></span>}
-            </button>)}
-          </div>
-          <div className={styles.colorFields}>
-            <label className={styles.field}>Свой цвет
-              <input className="control" type="color" aria-label="Выбрать цвет фона" value={background}
-                onChange={event => { clearMessages(); setColor(event.target.value); }} />
-            </label>
-            <label className={styles.field}>Код цвета (HEX)
-              <input className="control" type="text" aria-invalid={!valid} aria-describedby={valid ? undefined : "background-error"}
-                value={hex} maxLength={7} spellCheck={false} onChange={event => {
-                  clearMessages();
-                  setColor(event.target.value.replace(/^([^#])/, "#$1"));
-                }} />
-            </label>
-          </div>
-          {!valid && <p className="feedback" role="alert" id="background-error">Введите шесть цифр или букв A–F после #, например #F7F6F2.</p>}
-          <h3 className={styles.designLabel}>Акцент</h3>
-          <p className={styles.muted}>Цвет кнопок, ссылок и отметок выбора.</p>
-          <div className={styles.actions} role="group" aria-label="Цвет акцента">
-            {accents.map(({ value, label }) => <button type="button" className="option" key={value}
-              aria-pressed={accent === value} onClick={() => { clearMessages(); setAccent(value); }}>
-              <span className={styles.accentDot} data-sample={value} aria-hidden="true" />
-              {label}
-              {accent === value && <Icon name="check" size={16} />}
-            </button>)}
-          </div>
-          {accent !== "coral" && <button type="button" className={styles.textButton} onClick={() => {
-            clearMessages();
-            setAccent("coral");
-          }}>Сбросить акцент</button>}
-        </section>
-      </fieldset>
-    </form>
-    <section id="appearance-preview" className={styles.preview} aria-labelledby="preview-title">
-      <h2 id="preview-title"><Icon name="phone" size={20} /> Предпросмотр</h2>
-      <div className={styles.screen} tabIndex={0} role="region" aria-label="Прокручиваемая витрина">
-        <Storefront preview shop={sellerShop(owner, settings)} products={products}
-          appearance={{ cover: cover.src, logo: logo.src, headline, background, accent }} />
-      </div>
-    </section>
-    <div ref={actionBar} className={styles.appearanceActions}>
-      <div className={styles.appearanceStatus}>
-        {error ? <Feedback error={error} /> : <p role="status">{status}</p>}
-      </div>
-      <div className={styles.saveActions}>
-        <button ref={saveButton} type="submit" form="appearance-form" className="primary-button"
-          aria-label={saving ? "Сохраняем оформление" : "Сохранить оформление"} aria-disabled={busy || !changed || !valid || !!warning}
-          aria-busy={saving}>
-          {saving ? "Сохраняем…" : <>Сохранить<span className={styles.actionDetail}>оформление</span></>}
+  return <div className={styles.designerFrame}>
+    <div ref={designer} className={styles.designer} data-view={view}>
+      <div className={styles.viewSwitch} role="group" aria-label="Режим конструктора">
+        <button className="option" type="button" aria-controls="appearance-form" aria-pressed={view === "edit"} onClick={() => show("edit")}>
+          <Icon name="edit" size={18} /> Оформление
         </button>
-        {changed && <button type="button" className="secondary-button" aria-label="Отменить изменения" disabled={busy} onClick={() => {
-          saveButton.current?.focus({ preventScroll: true });
-          reset();
-        }}>Отменить<span className={styles.actionDetail}>изменения</span></button>}
+        <button className="option" type="button" aria-controls="appearance-preview" aria-pressed={view === "preview"} onClick={() => show("preview")}>
+          <Icon name="phone" size={18} /> Предпросмотр
+        </button>
       </div>
+      <form id="appearance-form" className={styles.designForm} onSubmit={event => {
+        event.preventDefault();
+        if (!busy && !hasConflict && changed && valid && !warning) void save();
+      }}>
+        <fieldset disabled={busy}>
+          <section className={styles.panel} aria-labelledby="background-title">
+            <div className={styles.panelHeading}>
+              <h2 id="background-title">Цвета витрины</h2>
+              <p className={styles.muted}>Готовый стиль меняет фон и акцент.</p>
+            </div>
+            <div className={styles.presets} role="group" aria-label="Готовые стили">
+              {presets.map(preset => <button key={preset.title} type="button" className={styles.preset}
+                aria-pressed={preset === selectedPreset}
+                onClick={() => { clearMessages(); updateDraft({ background: preset.background, accent: preset.accent }); }}>
+                <span className={styles.presetSample} aria-hidden="true" style={{
+                  "--sample-background": preset.background, "--sample-accent": preset.sample,
+                } as CSSProperties}><span /></span>
+                <span className={styles.presetLabel}><strong>{preset.title}</strong><small>{preset.hint}</small></span>
+                {preset === selectedPreset && <Icon name="check" size={16} />}
+              </button>)}
+            </div>
+            <details className={styles.fineTune}>
+              <summary>Настроить цвета <Icon name="down" size={18} /></summary>
+              <div className={styles.fineTuneBody}>
+                <h3 className={styles.designLabel}>Фон страницы</h3>
+                <div className={styles.palette} role="group" aria-label="Готовые цвета фона">
+                  {palette.map(([value, name]) => <button key={value} type="button" className={styles.swatch}
+                    style={{ backgroundColor: value }} title={name} aria-label={name} aria-pressed={valid && background === value}
+                    onClick={() => changeColor(value)}>
+                    {valid && background === value && <span><Icon name="check" size={16} /></span>}
+                  </button>)}
+                </div>
+                <div className={styles.colorFields}>
+                  <label className={styles.field}>Свой цвет
+                    <input className="control" type="color" aria-label="Выбрать цвет фона" value={background}
+                      onChange={event => changeColor(event.target.value)} />
+                  </label>
+                  <label className={styles.field}>Код цвета (HEX)
+                    <input className="control" type="text" aria-invalid={!valid} aria-describedby={!valid ? "background-error" : undefined}
+                      value={hex} maxLength={7} spellCheck={false} autoCapitalize="off"
+                      onChange={event => changeColor(event.target.value.replace(/^([^#])/, "#$1"))} />
+                  </label>
+                </div>
+                {!valid && <p className="feedback" role="alert" id="background-error">Введите шесть цифр или букв A–F после #, например #F7F6F2.</p>}
+                <h3 className={styles.designLabel}>Акцент</h3>
+                <div className={styles.actions} role="group" aria-label="Цвет акцента">
+                  {accents.map(({ value, label }) => <button type="button" className="option" key={value}
+                    aria-pressed={accent === value} onClick={() => { clearMessages(); updateDraft({ accent: value }); }}>
+                    <span className={styles.accentDot} data-sample={value} aria-hidden="true" />
+                    {label}{accent === value && <Icon name="check" size={16} />}
+                  </button>)}
+                </div>
+                {accent !== "coral" && <button type="button" className={styles.textButton} onClick={() => {
+                  clearMessages();
+                  updateDraft({ accent: "coral" });
+                }}>Сбросить акцент</button>}
+              </div>
+            </details>
+          </section>
+          <section className={styles.panel} aria-labelledby="content-title">
+            <div className={styles.panelHeading}>
+              <h2 id="content-title">Содержимое витрины</h2>
+              <p className={styles.muted}>Без обложки покупатель сразу увидит каталог.</p>
+            </div>
+            <div className={styles.contentGroup}>
+              <h3>Обложка магазина</h3>
+              {cover.src && <img className={styles.cover} src={cover.src} alt="Загруженная обложка" />}
+              {upload("cover")}
+              <label className={styles.field}>Заголовок обложки
+                <input className="control" maxLength={40} value={headline} placeholder="Необязательно"
+                  onChange={event => { clearMessages(); updateDraft({ headline: event.target.value }); }} />
+              </label>
+            </div>
+            <div className={styles.contentGroup}>
+              <h3>Логотип</h3>
+              <div className={styles.logoSection}>
+                {logo.src && <div className={styles.avatar}><img src={logo.src} alt="Загруженный логотип" /></div>}
+                <div className={styles.uploadTools}>{upload("logo")}</div>
+              </div>
+            </div>
+          </section>
+        </fieldset>
+      </form>
+      <section id="appearance-preview" className={styles.preview} aria-labelledby="preview-title">
+        <h2 id="preview-title"><Icon name="phone" size={20} /> Предпросмотр</h2>
+        <div className={styles.previewDevice}>
+          <span ref={pulse} className={styles.previewPulse} aria-hidden="true" data-accent-sample={accent} />
+          <div className={styles.screen} tabIndex={0} role="region" aria-label="Прокручиваемая витрина">
+            <Storefront preview shop={sellerShop(owner, settings)} products={products}
+              appearance={{ cover: cover.src, logo: logo.src, headline, background, accent }} />
+          </div>
+        </div>
+      </section>
+      {hasConflict ? <div className={styles.appearanceActions}>
+        <AppearanceConflict heading="Оформление изменилось в другой вкладке." active={active} busy={busy}
+          discard={() => resolve("discard")} keep={() => resolve("keep")} />
+      </div> : <div className={styles.appearanceActions}>
+        {error ? <Feedback error={error} /> : status && <p className={result === "saved" ? "feedback" : styles.muted} role="status">{status}</p>}
+        <div className={styles.saveActions}>
+          {result === "saved" && !published && afterSave ? <button type="button" className="primary-button" disabled={busy} onClick={afterSave}>
+            К публикации <Icon name="right" size={18} />
+          </button> : <button ref={saveButton} type="submit" form="appearance-form" className="primary-button"
+            aria-label={saving ? "Сохраняем оформление" : "Сохранить оформление"} aria-disabled={busy || !changed || !valid || !!warning}
+            aria-busy={saving}>{saving ? "Сохраняем…" : "Сохранить оформление"}</button>}
+          {changed && <button type="button" className="secondary-button" disabled={busy} onClick={() => {
+            reset();
+            setResult("cancelled");
+            saveButton.current?.focus({ preventScroll: true });
+          }}>Отменить изменения</button>}
+        </div>
+      </div>}
     </div>
   </div>;
 }

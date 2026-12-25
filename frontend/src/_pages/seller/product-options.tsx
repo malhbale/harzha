@@ -12,6 +12,8 @@ import inventoryStyles from "./inventory.module.css";
 type Confirmation = { template: Template } | { option: number };
 
 function focusDraftField(field?: HTMLElement | null, block: ScrollLogicalPosition = "center") {
+  const disclosure = field?.closest("details");
+  if (disclosure) disclosure.open = true;
   field?.focus({ preventScroll: true });
   field?.scrollIntoView({ block, inline: "nearest", behavior: "instant" });
 }
@@ -114,41 +116,46 @@ export function ProductOptionsEditor({ draft, onChange, validation, validationRe
   return <section ref={section} className={inventoryStyles.panel} aria-labelledby="product-options-title">
     <h3 id="product-options-title" tabIndex={-1}>Что выбирает покупатель?</h3>
     <div className={styles.editor}>
-      <div className={styles.section}>
-        <p className={styles.hint}>Добавьте до четырёх параметров, по которым различаются варианты.</p>
-        {presets && <>
-          <p className={styles.hint}>Выберите шаблон или заполните параметры вручную.</p>
-          <div role="group" aria-label="Шаблоны параметров" className={styles.actions}>
-            {(Object.keys(templates) as Template[]).map(template => <button key={template} type="button" className="option"
-              onClick={() => chooseTemplate(template)}>{template}</button>)}
-          </div>
-        </>}
-        <div className={styles.rows}>
-          {options.map((option, index) => <fieldset className={styles.row} key={option.key} data-draft-row={option.key}>
-            <legend>Параметр {index + 1}</legend>
-            <div className={styles.grid}>
-              <DraftInput label="Название параметра" value={option.name} maxLength={40}
-                update={name => updateOption(index, { name })} error={showErrors ? validation.fields[index] : undefined} />
-              <DraftInput label="Единица измерения (необязательно)" value={option.unit} maxLength={12}
-                update={unit => updateOption(index, { unit })} />
+      <details className={styles.axes} open={presets}>
+        <summary className={inventoryStyles.disclosureLabel}>
+          <span>Параметры выбора <small>{options.flatMap(option => option.name.trim() || []).join(" · ")}</small></span>
+          <Icon name="down" size={18} />
+        </summary>
+        <div className={styles.section}>
+          {presets && <>
+            <p className={styles.hint}>Начните с шаблона или задайте до четырёх своих параметров.</p>
+            <div role="group" aria-label="Шаблоны параметров" className={styles.actions}>
+              {(Object.keys(templates) as Template[]).map(template => <button key={template} type="button" className="option"
+                onClick={() => chooseTemplate(template)}>{template}</button>)}
             </div>
-            {options.length > 1 && <div className={styles.actions}>
-              <button type="button" className="option" onClick={() => {
-                if (option.id || variants.some(variant => variant.values[index]?.trim())) setConfirmation({ option: index });
-                else removeOption(index);
-              }} aria-label={`Удалить параметр ${index + 1}`}><Icon name="trash" size={18} /> Удалить параметр</button>
-            </div>}
-          </fieldset>)}
+          </>}
+          <div className={styles.rows}>
+            {options.map((option, index) => <fieldset className={styles.row} key={option.key} data-draft-row={option.key}>
+              <legend>Параметр {index + 1}</legend>
+              <div className={styles.grid}>
+                <DraftInput label="Название параметра" value={option.name} maxLength={40}
+                  update={name => updateOption(index, { name })} error={showErrors ? validation.fields[index] : undefined} />
+                <DraftInput label="Единица измерения (необязательно)" value={option.unit} maxLength={12}
+                  update={unit => updateOption(index, { unit })} />
+              </div>
+              {options.length > 1 && <div className={styles.actions}>
+                <button type="button" className={`icon-button ${inventoryStyles.danger}`} onClick={() => {
+                  if (option.id || variants.some(variant => variant.values[index]?.trim())) setConfirmation({ option: index });
+                  else removeOption(index);
+                }} aria-label={`Удалить параметр ${index + 1}`} title="Удалить параметр"><Icon name="trash" size={18} /></button>
+              </div>}
+            </fieldset>)}
+          </div>
+          {options.length < MAX_OPTIONS && <button type="button" className="option" onClick={addOption}>
+            <Icon name="plus" size={18} /> Добавить параметр
+          </button>}
         </div>
-        {options.length < MAX_OPTIONS && <button type="button" className="option" onClick={addOption}>
-          <Icon name="plus" size={18} /> Добавить параметр
-        </button>}
-      </div>
+      </details>
       <ProductOptionsPreview draft={draft} selected={selected} select={select} title={title} sku={sku} basePrice={basePrice}
         heading={previewHeading} focusVariant={focusRow} />
-      <div className={styles.section}>
+      <div className={`${styles.section} ${styles.variantSection}`}>
         <h4>Сочетания</h4>
-        <p className={styles.hint}>Добавляйте только те сочетания, которые предлагаете. Пустая цена варианта берётся из цены товара.</p>
+        <p className={styles.hint}>Без своей цены вариант продаётся по цене товара.</p>
         <div className={styles.rows}>
           {variants.map((variant, index) => {
             const issues = validation.rows[index];

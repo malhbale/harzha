@@ -1,4 +1,4 @@
-import { useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { Listing } from "@/entities/seller";
 import { Feedback } from "@/shared/ui/feedback";
 import { Icon } from "@/shared/ui/icon";
@@ -6,6 +6,7 @@ import type { Send } from "./dashboard";
 import styles from "./dashboard.module.css";
 
 type Props = {
+  active: boolean;
   categories: string[];
   items: Listing[];
   send: Send;
@@ -13,146 +14,238 @@ type Props = {
   saving: boolean;
   error?: string;
   clearError: () => void;
+  setDirty: (dirty: boolean) => void;
 };
 
-type Edit = { name: string; kind: "rename" | "remove" };
+type Edit = { name: string; kind: "rename"; value: string; missing?: boolean } | { name: string; kind: "remove" };
+const plurals = new Intl.PluralRules("ru");
 
-export function Categories({ categories, items, send, busy, saving, error, clearError }: Props) {
+function itemCount(count: number) {
+  const plural = plurals.select(count);
+  return `${count} ${plural === "one" ? "товар" : plural === "few" ? "товара" : "товаров"}`;
+}
+
+export function Categories({ active, categories, items, send, busy, saving, error, clearError, setDirty }: Props) {
+  const [name, setName] = useState("");
   const [edit, setEdit] = useState<Edit>();
   const [target, setTarget] = useState<string>();
-  const [success, setSuccess] = useState<{ target?: string; message: string }>();
+  const [success, setSuccess] = useState<string>();
+  const [unavailableRemoval, setUnavailableRemoval] = useState<string>();
+  const management = useRef<HTMLDivElement>(null);
   const createInput = useRef<HTMLInputElement>(null);
+  const renameInput = useRef<HTMLInputElement>(null);
+  const createSubmit = useRef<HTMLButtonElement>(null);
+  const renameSubmit = useRef<HTMLButtonElement>(null);
   const opener = useRef<HTMLButtonElement>(null);
+  const renameNotice = useRef<HTMLParagraphElement>(null);
+  const removalNotice = useRef<HTMLParagraphElement>(null);
+  const missing = Boolean(edit && !categories.includes(edit.name) && !(saving && target === edit.name));
+  const missingRename = edit?.kind === "rename" && (missing || edit.missing) ? edit : undefined;
+  const missingRenameName = missingRename?.name;
+  const missingRemoval = edit?.kind === "remove" && missing ? edit.name : unavailableRemoval;
+  const hasEdit = Boolean(edit && (edit.kind === "rename" || !missing));
+  const dirty = Boolean(name) || (edit?.kind === "rename" && edit.value !== edit.name);
+  useEffect(() => { setDirty(dirty); }, [dirty, setDirty]);
+  useEffect(() => {
+    const action = document.activeElement;
+    if (busy || !error || !(action instanceof HTMLButtonElement) || !management.current?.contains(action) ||
+      !action.classList.contains(styles.categorySubmit)) return;
+    const frame = requestAnimationFrame(() => {
+      if (document.activeElement === action) action.scrollIntoView({ block: "center", behavior: "instant" });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [busy, error]);
+  useEffect(() => {
+    if (!missing || !edit) return;
+    if (edit.kind === "remove") {
+      setUnavailableRemoval(edit.name);
+      setEdit(undefined);
+    } else if (!edit.missing) {
+      // Category identity is its name. Recreating it must not revive this edit.
+      setEdit({ ...edit, missing: true });
+    }
+  }, [edit, missing]);
+  useEffect(() => {
+    if (!active || !(missingRenameName || missingRemoval)) return;
+    // Wait for the dashboard's scroll reset when returning to this section.
+    const frame = requestAnimationFrame(() => {
+      const notice = missingRenameName ? renameNotice.current : removalNotice.current;
+      const panel = missingRenameName ? notice?.parentElement : notice;
+      if (!notice || !panel?.getClientRects().length || document.querySelector("dialog[open]")) return;
+      notice.focus({ preventScroll: true });
+      const bounds = panel.getBoundingClientRect();
+      const viewport = window.visualViewport;
+      const offset = viewport?.offsetTop ?? 0;
+      const style = getComputedStyle(notice);
+      const top = offset + parseFloat(style.scrollMarginBlockStart);
+      const bottom = offset + (viewport?.height ?? window.innerHeight) - parseFloat(style.scrollMarginBlockEnd);
+      if (bounds.height > bottom - top || bounds.top < top) {
+        window.scrollBy({ top: bounds.top - top, behavior: "instant" });
+      } else if (bounds.bottom > bottom) {
+        window.scrollBy({ top: bounds.bottom - bottom, behavior: "instant" });
+      }
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [active, missingRenameName, missingRemoval]);
   const counts = new Map<string, number>();
   for (const item of items) counts.set(item.category, (counts.get(item.category) ?? 0) + 1);
 
   function clearMessages() {
     clearError();
     setSuccess(undefined);
+    setUnavailableRemoval(undefined);
   }
 
-  function cancel() {
+  function cancelEdit() {
     clearMessages();
     setEdit(undefined);
-    requestAnimationFrame(() => opener.current?.focus());
+    requestAnimationFrame(() => {
+      const field = opener.current?.isConnected ? opener.current : createInput.current;
+      field?.focus();
+    });
   }
 
-  async function change(previous: string, name: string) {
+  async function change(previous: string, value: string) {
     clearMessages();
     setTarget(previous);
     const form = new FormData();
     form.set("previous", previous);
-    form.set("name", name);
+    form.set("name", value);
     if (!await send("category", form)) return false;
-    setSuccess({
-      target: previous ? name || undefined : "",
-      message: previous ? (name ? "Категория переименована." : "Категория удалена.") : "Категория добавлена.",
-    });
-    setEdit(undefined);
+    setSuccess(previous ? value ? "Категория переименована." : "Категория удалена." : "Категория добавлена.");
     return true;
   }
 
   async function create(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const name = createInput.current?.value.trim();
-    if (!name || !await change("", name)) return;
-    if (createInput.current) createInput.current.value = "";
+    const value = name.trim();
+    if (busy || hasEdit || !value) return;
+    createSubmit.current?.focus();
+    if (!await change("", value)) return;
+    setName("");
+    requestAnimationFrame(() => createInput.current?.focus());
   }
 
-  return <div className={styles.management}>
+  async function saveEdit(value: string) {
+    if (!edit || busy || missing || missingRename || (edit.kind === "remove" && (counts.get(edit.name) ?? 0) > 0)) return;
+    if (!await change(edit.name, value)) return;
+    setEdit(undefined);
+    requestAnimationFrame(() => createInput.current?.focus());
+  }
+
+  return <div className={styles.management} ref={management}>
     <section className={styles.panel} aria-labelledby="create-category">
       <h2 id="create-category">Новая категория</h2>
       <form className={styles.inlineForm} onSubmit={create}>
         <label className={styles.field}>
           Название категории
-          <input ref={createInput} className="control" required maxLength={48} placeholder="Например, рубашки"
-            disabled={busy || !!edit} onChange={event => {
-              event.currentTarget.setCustomValidity(event.currentTarget.value.trim() ? "" : "Введите название категории.");
+          <input ref={createInput} className="control" required maxLength={48} placeholder="Например, книги"
+            value={name} disabled={busy || hasEdit} onChange={event => {
+              setName(event.target.value);
               clearMessages();
             }} />
         </label>
-        <button type="submit" className="primary-button" disabled={busy || !!edit} aria-busy={saving && target === ""}>
-          {saving && target === "" ? "Добавляем…" : <><Icon name="plus" size={18} /> Добавить</>}
-        </button>
+        <div className={styles.actions}>
+          <button ref={createSubmit} type="submit" className={`primary-button ${styles.categorySubmit}`}
+            disabled={hasEdit || !name.trim()} aria-disabled={busy} aria-busy={saving && target === ""}>
+            {saving && target === "" ? "Добавляем…" : <><Icon name="plus" size={18} /> Добавить</>}
+          </button>
+          {name && !hasEdit && <button type="button" className="secondary-button" disabled={busy} onClick={() => {
+            setName("");
+            clearMessages();
+            createInput.current?.focus();
+          }}>Отмена</button>}
+        </div>
       </form>
-      <Feedback error={target === "" ? error : undefined} success={success?.target === "" ? success.message : undefined} />
+      <Feedback error={target === "" ? error : undefined} success={success} />
     </section>
     <section className={styles.panel} aria-labelledby="category-list">
-      <h2 id="category-list">Категории магазина</h2>
+      <div className={styles.panelHeading}>
+        <h2 id="category-list">Категории магазина</h2>
+        {counts.size > 0 && <p className={styles.muted}>Удалить категорию можно после переноса всех её товаров, в том числе архивных.</p>}
+      </div>
+      {missingRename && <div className={styles.categoryEditor}>
+        <p ref={renameNotice} tabIndex={-1} role="alert" className={`feedback ${styles.categoryNotice}`}>
+          Категория «{missingRename.name}» удалена или переименована в другой вкладке.
+        </p>
+        <p className={styles.muted} id="category-missing-help">Название из черновика можно скопировать. Чтобы продолжить работу со списком, нажмите «Отмена».</p>
+        <label className={styles.field}>Новое название
+          <input className="control" value={missingRename.value} maxLength={48} aria-describedby="category-missing-help"
+            disabled={busy} onChange={event => setEdit({ ...missingRename, value: event.target.value })} />
+        </label>
+        <div className={styles.actions}>
+          <button type="button" className="secondary-button" disabled={busy} onClick={cancelEdit}>Отмена</button>
+        </div>
+      </div>}
+      {missingRemoval && <p ref={removalNotice} tabIndex={-1} className={`${styles.muted} ${styles.categoryNotice}`} role="status">
+        Категория «{missingRemoval}» исчезла из списка. Подтверждение удаления закрыто.
+      </p>}
       {categories.length ? <ul className={styles.categoryList}>
-        {categories.map(name => {
-          const count = counts.get(name) ?? 0;
-          const editing = edit?.name === name;
-          const savingRow = saving && target === name;
-          return <li key={name}>
+        {categories.map(category => {
+          const count = counts.get(category) ?? 0;
+          const editing = edit?.name === category && !missingRename;
+          const savingRow = saving && target === category;
+          return <li key={category}>
             <div className={styles.categoryRow}>
               <div>
-                <h3>{name}</h3>
-                <p className={styles.muted}>Товаров: {count}</p>
+                <h3>{category}</h3>
+                <p className={styles.muted}>{itemCount(count)}</p>
               </div>
               <div className={styles.actions}>
-                <button type="button" className="option" disabled={busy} aria-expanded={editing && edit.kind === "rename"}
-                  aria-label={`Переименовать категорию «${name}»`} onClick={event => {
+                <button type="button" className="secondary-button" disabled={busy || hasEdit} aria-expanded={editing && edit.kind === "rename"}
+                  aria-label={`Переименовать категорию «${category}»`} onClick={event => {
                     opener.current = event.currentTarget;
                     clearMessages();
-                    setEdit({ name, kind: "rename" });
+                    setEdit({ name: category, kind: "rename", value: category });
+                    requestAnimationFrame(() => renameInput.current?.focus());
                   }}>Переименовать</button>
-                <button type="button" className={`icon-button ${styles.danger}`} disabled={busy || count > 0}
+                <button type="button" className={`icon-button ${styles.danger}`} disabled={busy || hasEdit || count > 0}
                   aria-expanded={editing && edit.kind === "remove"}
-                  aria-label={`Удалить категорию «${name}»`}
+                  aria-label={`Удалить категорию «${category}»`}
                   title={count ? "В категории есть товары" : "Удалить категорию"} onClick={event => {
                     opener.current = event.currentTarget;
                     clearMessages();
-                    setEdit({ name, kind: "remove" });
-                  }}>
-                  <Icon name="trash" size={18} />
-                </button>
+                    setEdit({ name: category, kind: "remove" });
+                  }}><Icon name="trash" size={18} /></button>
               </div>
             </div>
             {editing && edit.kind === "rename" && <form className={styles.categoryEditor} onSubmit={event => {
               event.preventDefault();
-              const input = event.currentTarget.elements.namedItem("name") as HTMLInputElement;
-              const value = input.value.trim();
-              if (!value || value === name) {
-                input.setCustomValidity(!value ? "Введите название категории." : "Введите новое название.");
-                input.reportValidity();
-                return;
+              const value = edit.value.trim();
+              if (!busy && value && value !== category) {
+                renameSubmit.current?.focus();
+                void saveEdit(value);
               }
-              void change(name, value).then(ok => { if (ok) requestAnimationFrame(() => createInput.current?.focus()); });
             }}>
               <label className={styles.field}>Новое название
-                <input className="control" name="name" defaultValue={name} required maxLength={48} autoFocus disabled={busy}
-                  onChange={event => {
-                    const value = event.currentTarget.value.trim();
-                    event.currentTarget.setCustomValidity(!value ? "Введите название категории." : value === name ? "Введите новое название." : "");
+                <input ref={renameInput} className="control" name="name" value={edit.value} required maxLength={48}
+                  disabled={busy} onChange={event => {
+                    setEdit({ ...edit, value: event.target.value });
                     clearMessages();
                   }} />
               </label>
               <div className={styles.actions}>
-                <button type="submit" className="primary-button" disabled={busy} aria-busy={savingRow}>
+                <button ref={renameSubmit} type="submit" className={`primary-button ${styles.categorySubmit}`}
+                  disabled={!edit.value.trim() || edit.value.trim() === category} aria-disabled={busy} aria-busy={savingRow}>
                   {savingRow ? "Сохраняем…" : "Сохранить название"}
                 </button>
-                <button type="button" className="secondary-button" disabled={busy} onClick={cancel}>Отмена</button>
+                <button type="button" className="secondary-button" disabled={busy} onClick={cancelEdit}>Отмена</button>
               </div>
-              <Feedback error={target === name ? error : undefined} />
+              <Feedback error={target === category ? error : undefined} />
             </form>}
             {editing && edit.kind === "remove" && <div className={styles.categoryEditor}>
-              <p>Удалить категорию «{name}»?</p>
+              <p>Удалить категорию «{category}»?</p>
               <div className={styles.actions}>
-                <button autoFocus type="button" className="secondary-button" disabled={busy} onClick={cancel}>Отмена</button>
-                <button type="button" className={`option ${styles.danger}`} disabled={busy} aria-busy={savingRow}
-                  onClick={() => void change(name, "").then(ok => { if (ok) requestAnimationFrame(() => createInput.current?.focus()); })}>
-                  {savingRow ? "Удаляем…" : "Удалить категорию"}
-                </button>
+                <button autoFocus type="button" className="secondary-button" disabled={busy} onClick={cancelEdit}>Отмена</button>
+                <button type="button" className={`secondary-button ${styles.danger} ${styles.categorySubmit}`}
+                  aria-disabled={busy || count > 0} aria-busy={savingRow}
+                  onClick={() => void saveEdit("")}>{savingRow ? "Удаляем…" : "Удалить категорию"}</button>
               </div>
-              <Feedback error={target === name ? error : undefined} />
+              <Feedback error={target === category ? error : undefined} />
             </div>}
-            {success?.target === name && <Feedback success={success.message} />}
           </li>;
         })}
-      </ul> : <p className={styles.muted}>Категорий пока нет. Создайте первую, чтобы сгруппировать товары.</p>}
-      {success && success.target === undefined && <Feedback success={success.message} />}
-      {counts.size > 0 && <p className={styles.muted}>Категорию можно удалить, когда в ней нет товаров, включая архивные.</p>}
+      </ul> : <p className={styles.muted}>Категорий пока нет. Добавьте первую, чтобы сгруппировать товары.</p>}
     </section>
   </div>;
 }

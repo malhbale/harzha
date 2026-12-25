@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { afterCategoryRename, searchListing } from "../src/_pages/seller/metrics.ts";
 import { variantProperties, type Product } from "../src/shared/model/product.ts";
 import { matchesChoiceQuery } from "../src/shared/model/product-search.ts";
 import { catalogFacets, catalogMatches, matchingVariant, retainCatalogFilters } from "../src/widgets/storefront/model/filter.ts";
@@ -258,4 +259,27 @@ test("clothing sizes and model codes remain searchable without matching case", (
     }
   }
   assert.equal(matchesChoiceQuery([{ name: "Модель", value: "12Pro" }], "12pro"), true);
+});
+
+test("seller search can locate a sold-out combination without mixing different variants", () => {
+  const item = { ...laptop, archived: false, draft: true };
+  for (const [query, expected] of [
+    ["МАЯК алюминиевый 60Гц 32 ГБ белый 512 ГБ", true],
+    ["32 ГБ чёрный 512 ГБ", false],
+    ["32 ГБ белый 1 ТБ", false],
+    ["16ГБ чёрный 512 ГБ", true],
+    ["16 тб", false],
+    ["NB-32-516", true],
+  ] as const) assert.equal(searchListing(item, query), expected, query);
+});
+
+test("a category rename can follow an open edit without authorizing another simultaneous change", () => {
+  const before = { ...laptop, archived: false, draft: false, revision: "before" };
+  const category = "Техника";
+  const renamed = { ...before, category, revision: "updated" };
+  assert.equal(afterCategoryRename(before, renamed, category), renamed);
+  assert.equal(afterCategoryRename(before, undefined, category), before);
+  for (const change of [{ draft: true }, { archived: true }, { priceKopecks: 5900001 }, { gallery: ["photo"] }, { title: "Новый" }]) {
+    assert.equal(afterCategoryRename(before, { ...renamed, ...change }, category), before);
+  }
 });

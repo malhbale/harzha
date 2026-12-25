@@ -83,6 +83,7 @@ export function ProductPhotos({ image, photos, setPhotos, missingMain }: {
   const mainInput = useRef<HTMLInputElement>(null);
   const mainButton = useRef<HTMLButtonElement>(null);
   const galleryInput = useRef<HTMLInputElement>(null);
+  const galleryDetails = useRef<HTMLDetailsElement>(null);
   const replacementInput = useRef<HTMLInputElement>(null);
   const replaceIndex = useRef(0);
   const addButton = useRef<HTMLButtonElement>(null);
@@ -90,7 +91,9 @@ export function ProductPhotos({ image, photos, setPhotos, missingMain }: {
   const focusIndex = useRef<number | null>(null);
 
   useEffect(() => {
-    if (missingMain) mainButton.current?.focus();
+    if (!missingMain) return;
+    mainButton.current?.focus({ preventScroll: true });
+    mainButton.current?.scrollIntoView({ block: "center", behavior: "instant" });
   }, [missingMain]);
 
   useEffect(() => {
@@ -117,6 +120,7 @@ export function ProductPhotos({ image, photos, setPhotos, missingMain }: {
     const selection = Array.from(event.currentTarget.files ?? []);
     event.currentTarget.value = "";
     if (!selection.length) return;
+    if (galleryDetails.current) galleryDetails.current.open = true;
     const gallery = [...photos.gallery];
     if (replace === undefined) {
       focusIndex.current = gallery.length;
@@ -135,56 +139,61 @@ export function ProductPhotos({ image, photos, setPhotos, missingMain }: {
   }
 
   const mainError = error?.slot === "main" ? error.message : missingMain ? "Добавьте основное фото товара." : undefined;
+  const mainPhoto = photos.main ?? image;
 
-  return <section className={styles.panel} aria-labelledby="product-photos-title">
-    <h3 id="product-photos-title">Фотографии</h3>
-    <p className={styles.hint}>JPG, PNG или WebP. До 8 МБ на фото, до 17 МБ вместе с данными товара.</p>
-    <div className={styles.photoSection}>
-      <h4>Основное фото</h4>
-      <PhotoPreview source={photos.main ?? image} alt="Основное фото товара" />
+  return <section className={styles.photoSection} aria-labelledby="product-photos-title">
+    <h3 id="product-photos-title">Основное фото</h3>
+    <div className={styles.mainPhoto} data-ready={!!mainPhoto}>
+      {mainPhoto && <PhotoPreview source={mainPhoto} alt="Основное фото товара" />}
       <input ref={mainInput} type="file" name="photo" accept={ACCEPT} hidden onChange={pickMain} />
-      <div className={styles.formActions}>
-        <button type="button" ref={mainButton} className="option" onClick={() => mainInput.current?.click()}
+      <div className={styles.mainPhotoActions}>
+        <button type="button" ref={mainButton} className={mainPhoto ? "option" : styles.upload} onClick={() => mainInput.current?.click()}
           aria-invalid={!!mainError || undefined} aria-describedby={mainError ? "main-photo-error" : undefined}>
-          <Icon name="upload" size={18} /> {photos.main || image ? "Заменить основное фото" : "Загрузить основное фото"}
+          <Icon name="upload" size={20} /> {mainPhoto ? "Заменить основное фото" : "Загрузить основное фото"}
         </button>
-        {photos.main && <button type="button" className="option" onClick={() => {
+        {!mainPhoto && <p className={styles.hint}>JPG, PNG или WebP до 8 МБ.</p>}
+        {photos.main && <button type="button" className={styles.back} onClick={() => {
           update({ ...photos, main: undefined }, "main");
           mainButton.current?.focus();
         }}>
           {image ? "Отменить замену" : "Убрать фото"}
         </button>}
       </div>
-      {mainError && <div id="main-photo-error"><Feedback error={mainError} /></div>}
     </div>
+    {mainError && <div id="main-photo-error" className={styles.photoError}><Feedback error={mainError} /></div>}
 
-    <div className={styles.photoSection}>
-      <h4>Дополнительные фото</h4>
-      <p className={styles.hint} aria-live="polite">До четырёх фото. Добавлено {photos.gallery.length} из {MAX_GALLERY}.</p>
-      {photos.gallery.length > 0 && <ul className={styles.gallery} ref={galleryList}>
-        {photos.gallery.map((photo, index) => <li key={"url" in photo ? photo.url : photo.id}>
-          <PhotoPreview source={"url" in photo ? photo.url : photo.file} alt={`Дополнительное фото ${index + 1}`} />
-          <div className={styles.galleryActions}>
-            <button type="button" className="icon-button" aria-label={`Заменить дополнительное фото ${index + 1}`} title="Заменить фото"
-              onClick={() => { replaceIndex.current = index; replacementInput.current?.click(); }}>
-              <Icon name="upload" size={18} />
-            </button>
-            <button type="button" className={`icon-button ${styles.danger}`} aria-label={`Убрать дополнительное фото ${index + 1}`} title="Убрать фото"
-              onClick={() => {
-                focusIndex.current = Math.min(index, photos.gallery.length - 2);
-                update({ ...photos, gallery: photos.gallery.filter((_, position) => position !== index) }, "gallery");
-              }}>
-              <Icon name="trash" size={18} />
-            </button>
-          </div>
-        </li>)}
-      </ul>}
-      <input ref={galleryInput} type="file" name="gallery" multiple accept={ACCEPT} hidden onChange={event => pickGallery(event)} />
-      <input ref={replacementInput} type="file" accept={ACCEPT} hidden onChange={event => pickGallery(event, replaceIndex.current)} />
-      {photos.gallery.length < MAX_GALLERY && <button ref={addButton} type="button" className="option" onClick={() => galleryInput.current?.click()}>
-        <Icon name="plus" size={18} /> Добавить фото
-      </button>}
-      <Feedback error={error?.slot === "gallery" ? error.message : undefined} />
-    </div>
+    <details ref={galleryDetails} className={styles.disclosure}>
+      <summary className={styles.disclosureLabel}>
+        <span>Дополнительные фото {photos.gallery.length > 0 && <small>{photos.gallery.length} из {MAX_GALLERY}</small>}</span>
+        <Icon name="down" size={18} />
+      </summary>
+      <div className={styles.galleryBody}>
+        <p className={styles.hint}>До четырёх фото. Вместе с основным фото и данными товара до 17 МБ.</p>
+        {photos.gallery.length > 0 && <ul className={styles.gallery} ref={galleryList}>
+          {photos.gallery.map((photo, index) => <li key={"url" in photo ? photo.url : photo.id}>
+            <PhotoPreview source={"url" in photo ? photo.url : photo.file} alt={`Дополнительное фото ${index + 1}`} />
+            <div className={styles.galleryActions}>
+              <button type="button" className="icon-button" aria-label={`Заменить дополнительное фото ${index + 1}`} title="Заменить фото"
+                onClick={() => { replaceIndex.current = index; replacementInput.current?.click(); }}>
+                <Icon name="upload" size={18} />
+              </button>
+              <button type="button" className={`icon-button ${styles.danger}`} aria-label={`Убрать дополнительное фото ${index + 1}`} title="Убрать фото"
+                onClick={() => {
+                  focusIndex.current = Math.min(index, photos.gallery.length - 2);
+                  update({ ...photos, gallery: photos.gallery.filter((_, position) => position !== index) }, "gallery");
+                }}>
+                <Icon name="trash" size={18} />
+              </button>
+            </div>
+          </li>)}
+        </ul>}
+        <input ref={galleryInput} type="file" name="gallery" multiple accept={ACCEPT} hidden onChange={event => pickGallery(event)} />
+        <input ref={replacementInput} type="file" accept={ACCEPT} hidden onChange={event => pickGallery(event, replaceIndex.current)} />
+        {photos.gallery.length < MAX_GALLERY && <button ref={addButton} type="button" className="option" onClick={() => galleryInput.current?.click()}>
+          <Icon name="plus" size={18} /> Добавить фото
+        </button>}
+        <Feedback error={error?.slot === "gallery" ? error.message : undefined} />
+      </div>
+    </details>
   </section>;
 }

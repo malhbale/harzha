@@ -31,14 +31,15 @@ export function ProductOptionsPreview({ draft, selected, select, title, sku, bas
   return <section className={styles.preview} aria-labelledby="option-preview-title">
     <h4 id="option-preview-title" ref={heading} tabIndex={-1}>Как увидит покупатель</h4>
     <div className={styles.previewChoice}>
-      <label className={styles.field}>Вариант для сверки
-        <select className="control" value={variant.key} onChange={event => select(event.target.value)}>
+      <div className={styles.field}>
+        <label htmlFor="options-preview-variant">Вариант для сверки</label>
+        <select id="options-preview-variant" className="control" value={variant.key} onChange={event => select(event.target.value)}>
           {draft.variants.map((row, position) => {
             const label = choiceLabel(draftValues(draft.options, row, names));
             return <option key={row.key} value={row.key}>Вариант {position + 1}{label && ` — ${label}`}</option>;
           })}
         </select>
-      </label>
+      </div>
       <button type="button" className="option" onClick={() => focusVariant(variant.key)}>К варианту {index + 1}</button>
     </div>
     <div role="group" aria-label="Вид сверки" className={`${styles.actions} ${styles.previewViews}`}>
@@ -46,13 +47,13 @@ export function ProductOptionsPreview({ draft, selected, select, title, sku, bas
         aria-controls="option-preview-content" onClick={() => setView(label)}>{label}</button>)}
     </div>
     <div id="option-preview-content">
-      <div className={styles.previewContent} key={JSON.stringify([view, variant.key, selection, name, price, stock])}>
+      <div className={styles.previewContent} key={JSON.stringify([view, variant.key, selection, view === "Фильтр" ? "" : name, price, stock])}>
         {view === "Карточка" && <strong>{name}</strong>}
         {view === "Фильтр" && variant.inStock && values.length > 0 && <dl className={styles.previewValues}>
           {values.map((field, index) => <div key={index}><dt>{field.name}</dt><dd>{propertyValue(field)}</dd></div>)}
         </dl>}
         {view === "Фильтр" && <p className={styles.hint}>
-          {variant.inStock ? "Группы фильтров зависят от ассортимента. Группа с одним значением может быть скрыта."
+          {variant.inStock ? "Фильтры зависят от ассортимента. Группа с одним значением может быть скрыта."
             : "Этот вариант не добавит значения в фильтры, пока его нет в наличии."}
         </p>}
         {view === "Карточка" && selection && <p>{choiceLabel(values, " · ")}</p>}

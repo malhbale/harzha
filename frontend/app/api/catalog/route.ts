@@ -1,5 +1,5 @@
 import { revalidatePath } from "next/cache";
-import { currentShop, staleProduct, store } from "@/entities/seller";
+import { currentShop, staleProduct, stalePublication, staleShop, store } from "@/entities/seller";
 import { readCatalogForm, readGallery, readImage } from "./upload";
 
 const fail = (error: string, status = 400) => Response.json({ error }, { status });
@@ -16,24 +16,42 @@ export async function POST(request: Request) {
   if (!owner) return fail("Сессия истекла. Войдите снова.", 401);
   const form = await readCatalogForm(request);
   if (typeof form === "string") return fail(form);
+  // An old dashboard may still be open after signing into another shop.
+  // Never take the owner from the form, even when the names match.
+  if (form.has("expectedOwner") && form.get("expectedOwner") !== owner) {
+    return fail("Открыт другой магазин. Обновите страницу и проверьте профиль.", 409);
+  }
   const catalog = store().catalog;
   const flag = form.get("on");
   const on = flag === "true";
   const action = form.get("action");
+  const token = form.get("revision");
+  const revision = typeof token === "string" && form.getAll("revision").length === 1 ? token : "";
+  if ((action === "publish" || action === "archive") &&
+      (form.getAll("on").length !== 1 || (flag !== "true" && flag !== "false"))) {
+    return fail("Укажите видимость.");
+  }
   let error;
   switch (action) {
-    case "publish": error = catalog.publish(owner, on); break;
-    case "archive": error = catalog.archive(owner, String(form.get("id")), on); break;
-    case "delete": error = catalog.deleteArchived(owner, String(form.get("id"))); break;
+    case "publish": error = catalog.publish(owner, on, revision); break;
+    case "archive":
+    case "delete":
     case "draft":
     case "stock":
     case "duplicate": {
       const id = form.get("id");
       if (typeof id !== "string" || !id) return fail("Укажите товар.");
-      if (action !== "duplicate" && flag !== "true" && flag !== "false") return fail("Укажите статус товара.");
-      error = action === "draft" ? catalog.setDraft(owner, id, on)
-        : action === "stock" ? catalog.setStock(owner, id, on)
-          : catalog.duplicate(owner, id);
+      // Legacy clients did not send revisions with these actions.
+      const expected = form.has("revision") || form.has("expectedOwner") ? revision : undefined;
+      if ((action === "draft" || action === "stock") &&
+          (form.getAll("on").length !== 1 || (flag !== "true" && flag !== "false"))) return fail("Укажите статус товара.");
+      switch (action) {
+        case "archive": error = catalog.archive(owner, id, on, expected); break;
+        case "delete": error = catalog.deleteArchived(owner, id, expected); break;
+        case "draft": error = catalog.setDraft(owner, id, on, expected); break;
+        case "stock": error = catalog.setStock(owner, id, on, expected); break;
+        case "duplicate": error = catalog.duplicate(owner, id, expected); break;
+      }
       break;
     }
     case "appearance": {
@@ -46,7 +64,7 @@ export async function POST(request: Request) {
       error = catalog.saveAppearance(owner, String(form.get("background")), {
         cover: cover ?? (form.get("removeCover") === "true" ? null : undefined),
         logo: logo ?? (form.get("removeLogo") === "true" ? null : undefined),
-      }, form.has("headline") ? String(form.get("headline")) : undefined, accent ?? undefined);
+      }, form.has("headline") ? String(form.get("headline")) : undefined, accent ?? undefined, revision);
       break;
     }
     case "save": {
@@ -62,6 +80,9 @@ export async function POST(request: Request) {
       const name = form.get("name");
       if (typeof previous !== "string" || typeof name !== "string") return fail("Проверьте название категории.");
       const result = catalog.saveCategory(owner, previous, name);
+      if (result && "catalog" in result) {
+        return Response.json({ error: result.error, catalog: result.catalog }, { status: result.status });
+      }
       if (result) return fail(result.error, result.status);
       break;
     }
@@ -74,19 +95,19 @@ export async function POST(request: Request) {
           typeof whatsappPhone !== "string" || typeof telegramUsername !== "string") {
         return fail("Проверьте настройки магазина.");
       }
-      error = catalog.saveSettings(owner, { description, deliveryInfo, whatsappPhone, telegramUsername });
+      error = catalog.saveSettings(owner, { description, deliveryInfo, whatsappPhone, telegramUsername }, revision);
       break;
     }
     default: return fail("Неизвестное действие.");
   }
+  if (error === staleShop || error === stalePublication) {
+    return Response.json({
+      error: revision ? error : "Обновите страницу, чтобы проверить последнюю версию магазина.",
+      catalog: catalog.editorSnapshot(owner),
+    }, { status: 409 });
+  }
   if (error) return fail(error, error === staleProduct ? 409 : 400);
   revalidatePath("/dashboard");
   revalidatePath("/" + owner);
-  return Response.json({
-    items: catalog.editorItems(owner),
-    published: catalog.published(owner),
-    appearance: catalog.appearance(owner),
-    categories: catalog.categories(owner),
-    settings: catalog.settings(owner),
-  });
+  return Response.json(catalog.editorSnapshot(owner));
 }

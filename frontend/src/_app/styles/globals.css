@@ -35,9 +35,6 @@
   --accent-soft: light-dark(#ffefeb, #402925);
   --line: light-dark(#dfe3e9, #353942);
   --shadow: 0 12px 40px light-dark(#18223114, #00000047);
-  --raised: 0 0 0 1px var(--line);
-  --lift-sm: 0 0 0 1px var(--line);
-  --pressed: inset 0 0 0 1px var(--line);
 }
 [data-accent=olive] {
   --accent-fill: light-dark(#486330, #bbd19b);

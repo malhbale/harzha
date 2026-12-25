@@ -3,25 +3,25 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import type { Listing } from "@/entities/seller";
 import { ProductPhoto } from "@/entities/product";
-import { productPriceLabel, propertyValue, variantLabel, variantPrice } from "@/shared/model/product";
+import { productPriceLabel, variantPrice } from "@/shared/model/product";
 import { Feedback } from "@/shared/ui/feedback";
 import { Icon } from "@/shared/ui/icon";
 import type { Send } from "./dashboard";
-import { matches, type Mode } from "./metrics";
+import { afterCategoryRename, matches, searchListing, type Mode } from "./metrics";
 import { CatalogDialog, listingStatus, ProductDetailBody } from "./product-detail";
 import { ProductEditor } from "./product-editor";
-import inventoryStyles from "./inventory.module.css";
 import styles from "./products.module.css";
 
 type Props = {
   items: Listing[];
   categories: string[];
+  categoryChange?: { previous: string; name: string };
   busy: boolean;
   send: Send;
   clearError: () => void;
   published?: boolean;
   error?: string;
-  hero: ReactNode;
+  hero?: (addProduct: ReactNode) => ReactNode;
   query: string;
   setQuery: (query: string) => void;
   mode: Mode;
@@ -36,20 +36,8 @@ type Sort = "" | "asc" | "desc";
 type Overlay = { type: "filters" } | { type: "actions" | "zoom" | "delete"; id: string };
 type ItemAction = "archive" | "delete" | "draft" | "stock" | "duplicate";
 
-const compactDetail = "(max-width: 1000px)";
-const twoColumnCards = "(max-width: 720px)";
-
-const normalize = (value: string) => value.trim().toLocaleLowerCase("ru").replaceAll("ё", "е");
-
-function searchListing(item: Listing, words: string[]) {
-  if (!words.length) return true;
-  const text = normalize([
-    item.title, item.category, item.sku, item.description,
-    ...(item.attributes ?? []).map(property => `${property.name} ${propertyValue(property)}`),
-    ...item.variants.map(variant => variantLabel(item, variant, " ")),
-  ].join(" "));
-  return words.every(word => text.includes(word));
-}
+const compactDetail = "(max-width: 1099px)";
+const pageSize = 12;
 
 function stockActionLabel(item: Listing) {
   const inStock = item.variants.some(variant => variant.inStock);
@@ -73,7 +61,7 @@ function availabilityLabel(item: Listing) {
 }
 
 export function Inventory({
-  items, categories, busy, send, clearError, published = false, error, hero, query, setQuery, mode, setMode, resetKey,
+  items, categories, categoryChange, busy, send, clearError, published = false, error, hero, query, setQuery, mode, setMode, resetKey,
   selection, onEditing, onProductDirty,
 }: Props) {
   const [sort, setSort] = useState<Sort>("");
@@ -84,19 +72,16 @@ export function Inventory({
   const [editor, setEditor] = useState<Listing | null>();
   const [overlay, setOverlay] = useState<Overlay>();
   const [success, setSuccess] = useState("");
-  const [twoColumns, setTwoColumns] = useState(false);
   const [focusRequest, setFocusRequest] = useState<{ itemId: string; toFilter: boolean }>();
   const addButton = useRef<HTMLButtonElement>(null);
   const activeTab = useRef<HTMLButtonElement>(null);
   const editorOpener = useRef("");
   const restoreFocus = useRef(false);
 
-  const pageSize = twoColumns ? 4 : 3;
   const hasItems = items.length > 0;
-  const search = normalize(query);
-  const words = search ? search.split(/\s+/) : [];
+  const search = query.trim();
   const rows = items.filter(item => matches(item, mode) && (!category || category === item.category) &&
-    searchListing(item, words));
+    searchListing(item, search));
   if (sort) rows.sort((a, b) => (priceForSort(a) - priceForSort(b)) * (sort === "asc" ? 1 : -1));
 
   const lastPage = Math.max(0, Math.ceil(rows.length / pageSize) - 1);
@@ -119,11 +104,28 @@ export function Inventory({
   useEffect(() => { setPage(0); }, [query]);
 
   useEffect(() => {
+    if (!success) return;
+    const timer = window.setTimeout(() => setSuccess(""), 5000);
+    return () => window.clearTimeout(timer);
+  }, [success]);
+
+  useEffect(() => {
+    if (!categoryChange) return;
+    const { previous, name } = categoryChange;
+    setCategory(value => value === previous ? name : value);
+    setEditor(item => item?.category === previous
+      ? afterCategoryRename(item, items.find(current => current.id === item.id), name)
+      : item);
+    // Apply each rename once, against its own server response.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [categoryChange]);
+
+  useEffect(() => {
     if (!selection) return;
     const index = items.filter(item => matches(item, mode)).findIndex(item => item.id === selection.id);
     if (index < 0) return;
     resetFilters();
-    setPage(Math.floor(index / (window.matchMedia(twoColumnCards).matches ? 4 : 3)));
+    setPage(Math.floor(index / pageSize));
     setSelectedId(selection.id);
     if (window.matchMedia(compactDetail).matches) setMobileId(selection.id);
     // Each selection is a request dispatched after the parent resets search and mode.
@@ -132,24 +134,20 @@ export function Inventory({
 
   useEffect(() => {
     const media = window.matchMedia(compactDetail);
-    const cards = window.matchMedia(twoColumnCards);
     const closeOnResize = () => { if (!media.matches) setMobileId(""); };
-    const updateColumns = () => setTwoColumns(cards.matches);
-    updateColumns();
     media.addEventListener("change", closeOnResize);
-    cards.addEventListener("change", updateColumns);
-    return () => {
-      media.removeEventListener("change", closeOnResize);
-      cards.removeEventListener("change", updateColumns);
-    };
+    return () => media.removeEventListener("change", closeOnResize);
   }, []);
 
   useEffect(() => {
     if (busy || editor !== undefined || !restoreFocus.current) return;
     restoreFocus.current = false;
     const opener = editorOpener.current ? document.getElementById(editorOpener.current) : null;
-    (opener ?? addButton.current)?.focus();
-  }, [busy, editor]);
+    if (hero && !editorOpener.current) {
+      document.getElementById("seller-overview")?.focus({ preventScroll: true });
+      window.scrollTo(0, 0);
+    } else (opener ?? addButton.current)?.focus();
+  }, [busy, editor, hero]);
 
   useEffect(() => {
     if (busy || !focusRequest) return;
@@ -161,12 +159,13 @@ export function Inventory({
     setFocusRequest(undefined);
   }, [busy, focusFilter, focusRequest, mobileId]);
 
-  function openEditor(item: Listing | null) {
+  function openEditor(item: Listing | null, triggerId?: string) {
     clearError();
     setSuccess("");
     setOverlay(undefined);
     setMobileId("");
-    editorOpener.current = item ? `select-listing-${item.id}` : "";
+    editorOpener.current = triggerId ?? (item ? `select-listing-${item.id}` : "");
+    if (item) setSelectedId(item.id);
     setEditor(item);
     onEditing(true);
   }
@@ -183,6 +182,7 @@ export function Inventory({
       if (!editor) {
         setMode("all");
         setQuery("");
+        setSelectedId("");
         resetFilters();
       }
       setSuccess(editor ? "Изменения сохранены." : form.get("draft") === "true" ? "Товар сохранён как черновик." : "Товар добавлен.");
@@ -193,7 +193,7 @@ export function Inventory({
   function switchMode(nextMode: Mode) {
     clearError();
     setSuccess("");
-    resetFilters();
+    setPage(0);
     setMode(nextMode);
   }
 
@@ -220,6 +220,8 @@ export function Inventory({
     event.preventDefault();
     const form = new FormData(event.currentTarget);
     const order = form.get("sort");
+    const stock = form.get("stock");
+    if (stock === "out" || stock === "stock" || stock === "all") setMode(stock);
     setSort(order === "asc" || order === "desc" ? order : "");
     setCategory(String(form.get("category") ?? ""));
     setSelectedId("");
@@ -239,7 +241,9 @@ export function Inventory({
       duplicate: false,
     }[action];
 
-    if (!await send(action, undefined, item.id, next)) return;
+    const form = new FormData();
+    if (item.revision) form.set("revision", item.revision);
+    if (!await send(action, form, item.id, next)) return;
 
     const messages = {
       archive: next ? "Товар перенесён в архив." : "Товар возвращён в каталог.",
@@ -272,96 +276,108 @@ export function Inventory({
 
   if (editor !== undefined) {
     const currentCategory = editor ? items.find(item => item.id === editor.id)?.category : undefined;
-    return <ProductEditor item={editor} currentCategory={currentCategory} categories={categories}
+    return <ProductEditor item={editor} currentCategory={currentCategory} categories={categories} published={published}
       busy={busy} error={error} cancel={closeEditor} save={save} onProductDirty={onProductDirty} />;
   }
 
-  const modes: [Mode, string][] = [["all", "Все"], ["live", published ? "На витрине" : "Готовы к публикации"], ["draft", "Черновики"]];
+  const modes: [Mode, string][] = [["all", "Все"], ["live", published ? "На витрине" : "Готовы"], ["draft", "Черновики"]];
   if (mode === "out") modes.push(["out", "Нет в наличии"]);
   if (mode === "stock") modes.push(["stock", "В наличии"]);
   modes.push(["archive", "Архив"]);
 
-  return <div className={styles.layout} data-empty={!hasItems}>
-    <div className={styles.center}>
-      {hero}
+  const create = <button ref={addButton} type="button" className="primary-button" onClick={() => openEditor(null)} disabled={busy}>
+    <Icon name="plus" size={18} /> Добавить товар
+  </button>;
+
+  if (!hasItems && hero) return <>{hero(create)}</>;
+  const Heading = hero ? "h2" : "h1";
+
+  return <>
+    {hero?.(create)}
+    <div className={styles.layout} data-detail={!!selected}>
       <section id="seller-products" className={styles.catalog} aria-labelledby="seller-products-title">
         <div className={styles.toolbar}>
-          <h2 id="seller-products-title">Товары</h2>
-          {hasItems && <div className={styles.filters} role="group" aria-label="Показать товары">
-            {modes.map(([value, label]) => <button key={value} ref={mode === value ? activeTab : undefined} type="button"
-              aria-pressed={mode === value} onClick={() => switchMode(value)} disabled={busy}>
-              {label}
-            </button>)}
-          </div>}
+          <Heading id="seller-products-title">Товары</Heading>
           <div className={styles.toolbarActions}>
-            {hasItems && <button type="button" className={styles.icon} onClick={() => openOverlay({ type: "filters" })} disabled={busy}
-              aria-label="Фильтры и сортировка" title="Фильтры и сортировка" aria-haspopup="dialog">
+            {hasItems && <button type="button" className="icon-button" onClick={() => openOverlay({ type: "filters" })} disabled={busy}
+              aria-label="Фильтры и сортировка" title="Фильтры и сортировка" aria-haspopup="dialog" data-active={!!(category || sort)}>
               <Icon name="filter" size={18} />
             </button>}
-            <button ref={addButton} type="button" className={styles.primary} onClick={() => openEditor(null)} disabled={busy}>
-              <Icon name="plus" size={18} /> Добавить товар
-            </button>
+            {create}
           </div>
         </div>
-
+        {hasItems && <div className={styles.filters} role="group" aria-label="Показать товары">
+          {modes.map(([value, label]) => <button key={value} ref={mode === value ? activeTab : undefined} type="button"
+            aria-pressed={mode === value} onClick={() => switchMode(value)} disabled={busy}>
+            {label}
+          </button>)}
+        </div>}
+        {(category || sort || search) && <div className={styles.applied}>
+          <span>{[search && `«${search}»`, category, sort === "asc" ? "Сначала дешевле" : sort === "desc" ? "Сначала дороже" : ""].filter(Boolean).join(" · ")}</span>
+          <button type="button" onClick={() => { setQuery(""); resetFilters(); activeTab.current?.focus(); }}>Сбросить</button>
+        </div>}
         <Feedback error={overlay || mobileItem ? undefined : error} success={success} />
-        {hasItems && (shown.length > 0 ? <ul className={styles.cards}>
-          {shown.map(item => <li key={item.id}>
+        {shown.length > 0 ? <ul className={styles.cards}>
+          {shown.map(item => <li key={item.id} data-selected={item.id === selected?.id}>
             <button className={styles.card} type="button" id={`select-listing-${item.id}`} aria-pressed={item.id === selected?.id}
               onClick={() => selectProduct(item)} disabled={busy}>
-              <span className={styles.cardTop}>
+              <ProductPhoto product={item} className={styles.photo} sizes="64px" as="span" decorative />
+              <span className={styles.cardName}>
+                <strong>{item.title}</strong>
+                <span>{item.category}</span>
+              </span>
+              <strong className={styles.cardPrice}>{productPriceLabel(item)}</strong>
+              <span className={styles.cardState}>
                 <span className={styles.state} data-live={published && !item.draft && !item.archived}>
-                  <span className={styles.dot} /> {listingStatus(item, published)}
+                  {listingStatus(item, published)}
                 </span>
-                <span className={styles.cardIndicator}><Icon name={item.id === selected?.id ? "check" : "arrow"} size={15} /></span>
+                {!item.archived && <span className={styles.cardAvailability}
+                  data-missing={!item.variants.some(variant => variant.inStock)}>{availabilityLabel(item)}</span>}
               </span>
-              <ProductPhoto product={item} className={styles.photo} as="span" decorative />
-              <span className={styles.cardName}>{item.title}</span>
-              <span className={styles.cardBottom}>
-                <strong>{productPriceLabel(item)}</strong><small>{item.category}</small>
-              </span>
-              {!item.archived && <span className={inventoryStyles.cardAvailability}>
-                {availabilityLabel(item)}
-              </span>}
             </button>
+            {item.archived ? <button className="icon-button" type="button"
+              disabled={busy} aria-label={`Действия с товаром «${item.title}»`} aria-haspopup="dialog" onClick={() => openOverlay({ type: "actions", id: item.id })}>
+              <Icon name="dots" />
+            </button> : <button id={`edit-listing-${item.id}`} type="button" className="icon-button"
+              aria-label={`Редактировать товар «${item.title}»`} title="Редактировать" disabled={busy}
+              onClick={event => openEditor(item, event.currentTarget.id)}>
+              <Icon name="edit" size={18} />
+            </button>}
           </li>)}
         </ul> : <div className={styles.empty}>
           <Icon name={mode === "archive" ? "archive" : "products"} size={28} />
-          <p>{search || category ? "Ничего не найдено"
+          <p>{!hasItems ? "Здесь появятся добавленные товары." : search || category ? "Ничего не найдено"
             : mode === "archive" ? "Архив пуст" : "В этом списке пока нет товаров"}</p>
-        </div>)}
+          {mode !== "all" && <button className="secondary-button" type="button" onClick={() => switchMode("all")}>Все товары</button>}
+        </div>}
         {hasItems && <div className={styles.pagination}>
-          <p role="status">{rows.length > 0 && `${start + 1}–${start + shown.length} из ${rows.length}`}{category && ` · ${category}`}</p>
+          <p role="status">{rows.length > pageSize ? `${start + 1}–${start + shown.length} из ${rows.length}` : `Товаров: ${rows.length}`}</p>
           <div className={styles.paginationActions}>
-            {(category || search || sort) && <button className={styles.softButton} type="button" onClick={() => {
-              setQuery("");
-              resetFilters();
-            }}>Сбросить</button>}
             {lastPage > 0 && <>
-              <button className={styles.icon} type="button" aria-label="Предыдущая страница" disabled={currentPage === 0 || busy}
+              <button className="icon-button" type="button" aria-label="Предыдущая страница" disabled={currentPage === 0 || busy}
                 onClick={() => setPage(currentPage - 1)}><Icon name="left" size={16} /></button>
-              <button className={styles.icon} type="button" aria-label="Следующая страница" disabled={currentPage === lastPage || busy}
+              <button className="icon-button" type="button" aria-label="Следующая страница" disabled={currentPage === lastPage || busy}
                 onClick={() => setPage(currentPage + 1)}><Icon name="right" size={16} /></button>
             </>}
           </div>
         </div>}
       </section>
-    </div>
 
-    {hasItems && <aside className={styles.detail} aria-labelledby="seller-product-detail">
+    {selected && <aside className={styles.detail} aria-labelledby="seller-product-detail">
       <div className={styles.detailTop}>
         <h2 id="seller-product-detail">Карточка товара</h2>
-        {selected && <button className={styles.icon} type="button" aria-label="Действия с товаром" title="Действия с товаром"
+        <button className="icon-button" type="button" aria-label="Действия с товаром" title="Действия с товаром"
           aria-haspopup="dialog" disabled={busy} onClick={() => openOverlay({ type: "actions", id: selected.id })}>
           <Icon name="dots" size={18} />
-        </button>}
+        </button>
       </div>
-      {selected ? renderDetail(selected) : <p className={styles.sku}>Выберите товар в каталоге</p>}
+      {renderDetail(selected)}
     </aside>}
+    </div>
 
     {mobileItem && <CatalogDialog title="Карточка товара" className={styles.sheet} close={() => {
       if (!busy) { clearError(); setMobileId(""); }
-    }} actions={<button className={styles.icon} type="button" aria-label="Действия с товаром" title="Действия с товаром"
+    }} actions={<button className="icon-button" type="button" aria-label="Действия с товаром" title="Действия с товаром"
           aria-haspopup="dialog" disabled={busy} onClick={() => openOverlay({ type: "actions", id: mobileItem.id })}>
           <Icon name="dots" size={18} />
         </button>}>
@@ -377,12 +393,20 @@ export function Inventory({
             {categories.map(value => <option key={value}>{value}</option>)}
           </select>
         </label>
+        <label>Наличие
+          <select className="control" name="stock" defaultValue={mode === "stock" || mode === "out" ? mode : ""}>
+            {mode !== "stock" && mode !== "out" && <option value="">Не менять статус</option>}
+            <option value="all">Все товары</option>
+            <option value="stock">В наличии</option>
+            <option value="out">Нет в наличии</option>
+          </select>
+        </label>
         <label>Порядок товаров
           <select className="control" name="sort" defaultValue={sort}>
             <option value="">Сначала новые</option><option value="asc">Сначала дешевле</option><option value="desc">Сначала дороже</option>
           </select>
         </label>
-        <button className={styles.primary} type="submit">Применить</button>
+        <button className="primary-button" type="submit">Применить</button>
       </form>
     </CatalogDialog>}
 
@@ -420,10 +444,10 @@ export function Inventory({
       <p>Товар «{overlayItem.title}» и его фотографии будут удалены навсегда.</p>
       <Feedback error={error} />
       <div className={styles.detailActions}>
-        <button className={styles.softButton} type="button" disabled={busy} onClick={closeOverlay}>Отмена</button>
-        <button className={`${styles.softButton} ${styles.danger}`} type="button" aria-disabled={busy} aria-busy={busy}
+        <button className="secondary-button" type="button" disabled={busy} onClick={closeOverlay}>Отмена</button>
+        <button className={`secondary-button ${styles.danger}`} type="button" aria-disabled={busy} aria-busy={busy}
           onClick={() => void update(overlayItem, "delete")}>{busy ? "Удаляем…" : "Удалить навсегда"}</button>
       </div>
     </CatalogDialog>}
-  </div>;
+  </>;
 }

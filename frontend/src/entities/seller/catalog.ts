@@ -19,6 +19,21 @@ function revision(row: Record<string, unknown>) {
   return createHash("sha256").update(content).digest("base64url");
 }
 
+export const staleShop = "Данные магазина изменились. Проверьте обновления перед сохранением.";
+export const stalePublication = "Состав витрины изменился. Проверьте товары, оформление и контакты перед публикацией.";
+
+function shopRevision(owner: string, section: string, fields: unknown[]) {
+  return createHash("sha256").update(JSON.stringify([owner, section, ...fields])).digest("base64url");
+}
+
+function designRevision(owner: string, style: Appearance) {
+  return shopRevision(owner, "appearance", [style.background, style.accent, style.headline, style.cover, style.logo]);
+}
+
+function infoRevision(owner: string, info: ShopSettings) {
+  return shopRevision(owner, "settings", [info.description, info.deliveryInfo, info.whatsappPhone, info.telegramUsername]);
+}
+
 // An omitted image is retained, null explicitly removes it.
 type ImageChanges = Partial<Record<"cover" | "logo", Uint8Array | null>>;
 
@@ -116,12 +131,15 @@ export function catalog(db: DatabaseSync) {
     return result;
   }
 
-  function saveAppearance(owner: string, background: string, images: ImageChanges, headline?: string, accent?: string) {
+  function saveAppearance(
+    owner: string, background: string, images: ImageChanges, headline?: string, accent?: string, expected?: string,
+  ) {
     if (headline !== undefined && headline.length > 40) return "Заголовок обложки не должен превышать 40 символов.";
     if (!hex.test(background)) return "Укажите цвет фона в формате #RRGGBB.";
     if (accent !== undefined && accent !== "coral" && accent !== "olive") return "Выберите акцент витрины.";
 
-    transaction(() => {
+    return transaction(() => {
+      if (expected !== undefined && expected !== designRevision(owner, appearance(owner))) return staleShop;
       db.prepare(`INSERT INTO shop_appearance(owner,background,headline,accent) VALUES(?,?,?,?)
         ON CONFLICT(owner) DO UPDATE SET background=excluded.background,
           headline=coalesce(excluded.headline,shop_appearance.headline),
@@ -247,13 +265,27 @@ export function catalog(db: DatabaseSync) {
       .sort((a, b) => a.localeCompare(b, "ru"));
   }
 
+  function changeListing(owner: string, id: string, expected: string | undefined, change: () => string | undefined) {
+    return transaction(() => {
+      if (expected !== undefined) {
+        const row = db.prepare(`SELECT ${listingColumns} FROM listings WHERE owner=? AND id=?`).get(owner, id);
+        if (!row || revision(row) !== expected) return staleProduct;
+      }
+      return change();
+    });
+  }
+
   function saveCategory(owner: string, previous: string, name: string) {
     const old = previous.trim();
     const next = name.trim();
     if ((!old && !next) || (next && !validCategory(next))) return { error: "Укажите название категории до 48 символов. Название «Все» зарезервировано.", status: 400 };
     return transaction(() => {
       const existing = categories(owner);
-      if (old && !existing.includes(old)) return { error: "Категория не найдена.", status: 404 };
+      if (old && !existing.includes(old)) {
+        // Capture the absence in this transaction. A later snapshot may
+        // already contain a different category with the same name.
+        return { error: "Категория не найдена.", status: 404, catalog: readEditor(owner) };
+      }
       if (old && old === next) return;
       if (next && existing.some(category => category !== old && category.toLowerCase() === next.toLowerCase())) {
         return { error: "Категория с таким названием уже есть.", status: 409 };
@@ -280,37 +312,60 @@ export function catalog(db: DatabaseSync) {
     };
   }
 
-  function saveSettings(owner: string, input: ShopSettings) {
+  function saveSettings(owner: string, input: ShopSettings, expected?: string) {
     const values = normalizeSettings(input);
     if (typeof values === "string") return values;
-    db.prepare(`INSERT INTO shop_settings(owner,description,deliveryInfo,whatsappPhone,telegramUsername) VALUES(?,?,?,?,?)
-      ON CONFLICT(owner) DO UPDATE SET description=excluded.description,deliveryInfo=excluded.deliveryInfo,
-        whatsappPhone=excluded.whatsappPhone,telegramUsername=excluded.telegramUsername`)
-      .run(owner, values.description, values.deliveryInfo, values.whatsappPhone, values.telegramUsername);
+    return transaction(() => {
+      if (expected !== undefined && expected !== infoRevision(owner, settings(owner))) return staleShop;
+      db.prepare(`INSERT INTO shop_settings(owner,description,deliveryInfo,whatsappPhone,telegramUsername) VALUES(?,?,?,?,?)
+        ON CONFLICT(owner) DO UPDATE SET description=excluded.description,deliveryInfo=excluded.deliveryInfo,
+          whatsappPhone=excluded.whatsappPhone,telegramUsername=excluded.telegramUsername`)
+        .run(owner, values.description, values.deliveryInfo, values.whatsappPhone, values.telegramUsername);
+    });
+  }
+
+  // Read values and the versions shown in the seller UI from the same
+  // transaction. No editor metadata is included in a public shop or order.
+  function readEditor(owner: string) {
+    const items = list(owner, true, true);
+    const open = published(owner);
+    const design = appearance(owner);
+    const info = settings(owner);
+    const appearanceToken = designRevision(owner, design);
+    const settingsToken = infoRevision(owner, info);
+    const ready = items.filter(item => !item.draft && !item.archived);
+    const revisions = {
+      appearance: appearanceToken,
+      settings: settingsToken,
+      publish: shopRevision(owner, "publish", [open, appearanceToken, settingsToken, ready.map(item => item.revision)]),
+    };
+    return { items, published: open, appearance: design, settings: info, categories: categories(owner), revisions };
   }
 
   return {
     list, published, save, appearance, saveAppearance, categories, saveCategory, settings, saveSettings,
     editorItems(owner: string) { return list(owner, true, true); },
+    editorSnapshot(owner: string) { return transaction(() => readEditor(owner), "BEGIN"); },
     checkoutSnapshot(owner: string) {
       return transaction(() => published(owner) ? { products: list(owner), settings: settings(owner) } : undefined, "BEGIN");
     },
-    publish(owner: string, on: boolean) {
+    publish(owner: string, on: boolean, expected?: string) {
       return transaction(() => {
+        if (on && expected !== undefined && expected !== readEditor(owner).revisions.publish) return stalePublication;
         if (on && !hasVisibleListings(owner)) return "Сначала добавьте товар или снимите статус черновика.";
         db.prepare(on ? "INSERT OR IGNORE INTO published_shops VALUES(?)" : "DELETE FROM published_shops WHERE owner=?").run(owner);
       });
     },
-    setDraft(owner: string, id: string, draft: boolean) {
-      return transaction(() => {
+    setDraft(owner: string, id: string, draft: boolean, expected?: string) {
+      return changeListing(owner, id, expected, () => {
         const updated = db.prepare("UPDATE listings SET draft=? WHERE owner=? AND id=? AND archived=0")
           .run(Number(draft), owner, id);
         if (!updated.changes) return "Товар не найден в каталоге.";
         if (draft) hideEmptyShop(owner);
       });
     },
-    setStock(owner: string, id: string, inStock: boolean) {
-      return transaction(() => {
+    setStock(owner: string, id: string, inStock: boolean, expected?: string) {
+      return changeListing(owner, id, expected, () => {
         const row = db.prepare("SELECT item FROM listings WHERE owner=? AND id=? AND archived=0").get(owner, id);
         if (!row) return "Товар не найден в каталоге.";
         const item: Product = JSON.parse(String(row.item));
@@ -318,8 +373,8 @@ export function catalog(db: DatabaseSync) {
         db.prepare("UPDATE listings SET item=? WHERE owner=? AND id=?").run(JSON.stringify(item), owner, id);
       });
     },
-    duplicate(owner: string, id: string) {
-      return transaction(() => {
+    duplicate(owner: string, id: string, expected?: string) {
+      return changeListing(owner, id, expected, () => {
         const row = db.prepare("SELECT item FROM listings WHERE owner=? AND id=?").get(owner, id);
         if (!row) return "Товар не найден.";
 
@@ -342,16 +397,18 @@ export function catalog(db: DatabaseSync) {
         for (const photo of gallery) copyPhoto.run(copyId, randomUUID(), id, String(photo.photoId));
       });
     },
-    archive(owner: string, id: string, on: boolean) {
-      return transaction(() => {
+    archive(owner: string, id: string, on: boolean, expected?: string) {
+      return changeListing(owner, id, expected, () => {
         if (!db.prepare("UPDATE listings SET archived=? WHERE owner=? AND id=?").run(Number(on), owner, id).changes) return "Товар не найден.";
         if (on) hideEmptyShop(owner);
       });
     },
-    deleteArchived(owner: string, id: string) {
-      if (!db.prepare("DELETE FROM listings WHERE owner=? AND id=? AND archived=1").run(owner, id).changes) {
-        return "Товар не найден в архиве.";
-      }
+    deleteArchived(owner: string, id: string, expected?: string) {
+      return changeListing(owner, id, expected, () => {
+        if (!db.prepare("DELETE FROM listings WHERE owner=? AND id=? AND archived=1").run(owner, id).changes) {
+          return "Товар не найден в архиве.";
+        }
+      });
     },
     photo(id: string, viewer?: string) {
       const listingAccess = `(owner=:viewer OR (${visible} AND owner IN (SELECT owner FROM published_shops)))`;
