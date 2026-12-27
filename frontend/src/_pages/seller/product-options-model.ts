@@ -1,5 +1,5 @@
 import type { Listing } from "@/entities/seller";
-import { parsePrice } from "../../shared/lib/money.ts";
+import { parsePrice, priceInput } from "../../shared/lib/money.ts";
 import { normalizeText, propertyKey, valueKey, type ProductAttribute } from "../../shared/model/product.ts";
 
 export type OptionDraft = { key: string; id?: string; name: string; unit: string };
@@ -49,7 +49,7 @@ export function optionsDraft(item: Listing | null, inStock: boolean): OptionsDra
     variants: item.variants.map(variant => ({
       key: variant.id,
       values: savedOptions.map((option, index) => option.values.find(value => value.id === variant.valueIds?.[index])?.value ?? ""),
-      price: variant.priceKopecks === undefined ? "" : String(variant.priceKopecks / 100),
+      price: priceInput(variant.priceKopecks),
       inStock: variant.inStock,
       swatch: variant.swatch ?? "",
     })),

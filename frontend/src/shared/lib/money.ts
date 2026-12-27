@@ -17,6 +17,14 @@ const compactRubles = new Intl.NumberFormat("ru-RU", {
 export const formatCompactRubles = (kopecks: number): string =>
   kopecks % 100 ? formatRubles(kopecks) : compactRubles.format(kopecks / 100);
 
+// An editable amount has no currency symbol or grouping separators.
+export function priceInput(kopecks?: number): string {
+  if (kopecks === undefined) return "";
+  const fraction = kopecks % 100;
+  const rubles = String(Math.trunc(kopecks / 100));
+  return fraction ? rubles + "," + String(fraction).padStart(2, "0") : rubles;
+}
+
 // Parse the integer and fraction separately. An empty optional override is
 // handled by its caller, while the base price must be strictly positive.
 export function parsePrice(raw: string): number | undefined {

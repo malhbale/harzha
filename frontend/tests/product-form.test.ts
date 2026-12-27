@@ -1,6 +1,15 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { parsePrice, priceInput } from "../src/shared/lib/money.ts";
 import { afterLocalRename, categoryStatus, defaultVariantPrice, type CategoryDraft } from "../src/_pages/seller/product-form.ts";
+
+test("editing saved prices retains exact kopecks and leaves absent overrides blank", () => {
+  assert.equal(priceInput(), "");
+  for (const [kopecks, text] of [[1, "0,01"], [90, "0,90"], [70000, "700"], [73050, "730,50"], [9999999999, "99999999,99"]] as const) {
+    assert.equal(priceInput(kopecks), text);
+    assert.equal(parsePrice(text), kopecks);
+  }
+});
 
 test("the base price can be omitted only if every variant has its own valid price", () => {
   const rows = [{ price: "1000" }, { price: " 730,30 " }, { price: "730.29" }];

@@ -14,7 +14,8 @@
   background: var(--canvas);
 }
 .presets .actions + p { margin-block-start: 4px; }
-.presets button { padding-inline: 12px; }
+.presets button { max-width: 100%; padding-inline: 12px; }
+.presets button span { min-width: 0; overflow-wrap: anywhere; }
 .section > button { justify-self: start; }
 .section :is(h4, p) { margin: 0; }
 .section h4, .preview h4 { font-size: .9375rem; font-weight: 800; }
@@ -31,8 +32,41 @@
 .row legend { padding-inline: 4px; font-size: .875rem; font-weight: 750; }
 .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.75rem), 1fr)); gap: 8px; align-items: start; }
 .field { display: grid; gap: 5px; min-width: 0; font-size: .875rem; font-weight: 700; }
+@supports (grid-template-rows: subgrid) {
+  .grid > .field { align-self: stretch; grid-template-rows: subgrid; grid-row: span 2; }
+  .grid:has(.error) > .field { grid-row: span 3; }
+  .grid > .field label { align-self: end; }
+}
 .error { color: var(--error); font-size: .875rem; font-weight: 650; }
-.batchDialog[open] :is(button, textarea) { scroll-margin-block: 8px; }
+.batchDialog[open] { width: min(94vw, 33rem); }
+.batchDialog[open] :is(button, textarea, input, summary) { scroll-margin-block: 8px; }
+.batchDialog[open] textarea { tab-size: 3; resize: vertical; font-weight: 500; }
+.batchDialog[open] .section { gap: 14px; }
+.batchDialog[open] .section[hidden] { display: none; }
+.batchDialog .hint { font-weight: 500; }
+.batchColumns legend { font-weight: 720; font-size: .875rem; padding-bottom: 6px; }
+.batchColumns label {
+  display: flex;
+  align-items: center;
+  flex: 1 1 7.5rem;
+  gap: 9px;
+  min-width: 0;
+  min-height: 44px;
+  padding: 8px 12px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  font-size: .875rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+.batchColumns label:has(:checked) {
+  background: var(--accent-soft);
+  border-color: var(--accent-text);
+  color: var(--accent-text);
+}
+.batchColumns input { flex: none; }
+.batchFormat { color: var(--text); font-weight: 620; }
 .batchHelp {
   display: grid;
   gap: 4px;
@@ -40,7 +74,38 @@
   font-weight: 500;
   overflow-wrap: anywhere;
 }
-.batchHelp strong { color: var(--text); }
+.batchPreview { border: 1px solid var(--line); border-radius: var(--radius); padding-inline: 12px; }
+.batchPreview summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 44px;
+  padding-block: 8px;
+  cursor: pointer;
+  font-weight: 720;
+  font-size: .9375rem;
+}
+.batchPreview summary::-webkit-details-marker { display: none; }
+.batchPreview summary svg { flex: none; }
+.batchPreview[open] summary svg { transform: rotate(180deg); }
+.batchPreview ol { margin-block: 8px 4px; }
+.batchPreview li {
+  display: flex;
+  align-items: baseline;
+  gap: 2px 12px;
+  flex-wrap: wrap;
+  padding-block: 8px;
+  border-top: 1px solid var(--line);
+  font-size: .875rem;
+  font-variant-numeric: tabular-nums;
+}
+.batchPreview strong { flex: 1 1 100%; font-weight: 700; }
+.batchPreview [data-missing] { color: var(--success); }
+.batchPreview [data-missing=true] { color: var(--muted); }
+@media (max-width: 600px) {
+  .batchDialog[open] { width: 100%; }
+}
 .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .actions button { max-width: 100%; }
 .actions svg { flex: none; }

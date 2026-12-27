@@ -1,13 +1,14 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import type { ProductVariant } from "@/entities/product";
 import type { Listing } from "@/entities/seller";
-import { formatCompactRubles, parsePrice } from "@/shared/lib/money";
+import { formatCompactRubles, parsePrice, priceInput } from "@/shared/lib/money";
 import { Feedback } from "@/shared/ui/feedback";
 import { Icon } from "@/shared/ui/icon";
 import { CatalogDialog } from "./product-detail";
+import { categoryPresets } from "./category-presets";
 import { ProductCategory } from "./product-category";
 import { afterLocalRename, defaultVariantPrice, type CategoryChange, type CategoryDraft, type CategoryRef } from "./product-form";
 import { ProductOptionsEditor } from "./product-options";
@@ -67,12 +68,12 @@ export function ProductEditor({ item, currentCategory = "", categories, category
   const [productMode, setProductMode] = useState<"simple" | "clothing" | "options">(legacy ? "clothing" : configured ? "options" : "simple");
   const [simpleStock, setSimpleStock] = useState(legacy || configured ? undefined : item?.variants[0]?.inStock ?? true);
   const [variants, setVariants] = useState(() => legacy && item.variants.length
-    ? item.variants.map(variant => ({ ...variant, price: variant.priceKopecks === undefined ? "" : String(variant.priceKopecks / 100) }))
+    ? item.variants.map(variant => ({ ...variant, price: priceInput(variant.priceKopecks) }))
     : legacy ? [EMPTY_VARIANT] : []);
   const [choices, setChoices] = useState(() => configured ? optionsDraft(item, true) : undefined);
   const [validationRequest, setValidationRequest] = useState(0);
   const [title, setTitle] = useState(item?.title ?? "");
-  const [basePrice, setBasePrice] = useState(item && !item.automaticPrice ? String(item.priceKopecks / 100) : "");
+  const [basePrice, setBasePrice] = useState(() => item?.automaticPrice ? "" : priceInput(item?.priceKopecks));
   const [checked, setChecked] = useState(false);
   const [properties, setProperties] = useState<PropertyDraft[]>(() => (item?.attributes ?? [])
     .map((property, key) => ({ ...property, key })));
@@ -87,6 +88,9 @@ export function ProductEditor({ item, currentCategory = "", categories, category
   const [category, setCategory] = useState<CategoryDraft>(() => ({
     selected: categories.find(entry => entry.name === currentCategory), create: !categories.length, custom: "",
   }));
+  const selectedCategory = category.create ? "" : categories.find(entry => entry.revision === category.selected?.revision)?.name ?? "";
+  const suggested = useMemo(() => productMode === "options" && !configured
+    ? categoryPresets(items, selectedCategory, properties) : [], [items, selectedCategory, properties, productMode, configured]);
   const form = useRef<HTMLFormElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const saveError = useRef<HTMLDivElement>(null);
@@ -281,7 +285,8 @@ export function ProductEditor({ item, currentCategory = "", categories, category
       {!simple && <section className={styles.panel} aria-label="Основная цена">{priceField}</section>}
       {productMode === "options" && choices && optionsValidation ? <ProductOptionsEditor
         draft={choices} onChange={value => { setChoices(value); setDirty(true); }} validation={optionsValidation}
-        validationRequest={validationRequest} presets={!configured} title={title} sku={item?.sku ?? ""} basePrice={effectivePrice}
+        validationRequest={validationRequest} presets={!configured} suggested={suggested}
+        title={title} sku={item?.sku ?? ""} basePrice={basePrice}
         newKey={type => `${type}-${nextChoice.current++}`}
         removeOptions={canRemoveOptions ? () => configured ? setConfirmSimple(true) : disableOptions() : undefined} />
       : <section className={`${styles.panel} ${simple ? styles.simplePanel : ""}`} aria-labelledby="product-stock-title">
@@ -355,8 +360,7 @@ export function ProductEditor({ item, currentCategory = "", categories, category
           <summary className={styles.disclosureLabel}>Описание <Icon name="down" size={18} /></summary>
           <textarea className="control" name="description" aria-label="Описание" rows={4} maxLength={1500} defaultValue={item?.description} />
         </details>
-        <ProductProperties properties={properties} items={items} optionNames={optionNames}
-          category={category.create ? "" : categories.find(entry => entry.revision === category.selected?.revision)?.name ?? ""}
+        <ProductProperties properties={properties} items={items} optionNames={optionNames} category={selectedCategory}
           onChange={next => { setProperties(next); setDirty(true); }} />
       </section>
       <section className={styles.panel}>

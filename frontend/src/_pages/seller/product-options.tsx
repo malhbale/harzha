@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { Icon } from "@/shared/ui/icon";
 import { CatalogDialog } from "./product-detail";
 import { VariantListDialog } from "./product-options-batch-dialog";
-import { appendVariantList } from "./product-options-batch";
+import { appendVariantList, type VariantListRow } from "./product-options-batch";
 import {
   hasColorOption, MAX_COMBINATIONS, MAX_OPTIONS, MAX_OPTION_VALUE, newCombination, quickOptions, templates,
   type CombinationDraft, type OptionDraft, type OptionsDraft, type validateOptions,
@@ -21,12 +21,14 @@ function focusDraftField(field?: HTMLElement | null, block: ScrollLogicalPositio
   field?.scrollIntoView({ block, inline: "nearest", behavior: "instant" });
 }
 
-export function ProductOptionsEditor({ draft, onChange, validation, validationRequest, presets, title, sku, basePrice, removeOptions, newKey }: {
+export function ProductOptionsEditor({ draft, onChange, validation, validationRequest, presets, suggested, title, sku,
+  basePrice, removeOptions, newKey }: {
   draft: OptionsDraft;
   onChange: (draft: OptionsDraft) => void;
   validation: ReturnType<typeof validateOptions>;
   validationRequest: number;
   presets: boolean;
+  suggested: Preset[];
   title: string;
   sku: string;
   basePrice: string;
@@ -128,8 +130,8 @@ export function ProductOptionsEditor({ draft, onChange, validation, validationRe
     } else setBatchOpen(true);
   }
 
-  function addBatch(values: string[][]) {
-    const next = appendVariantList(draft, values, () => newKey("variant"));
+  function addBatch(rows: VariantListRow[]) {
+    const next = appendVariantList(draft, rows, () => newKey("variant"));
     focusKey.current = next.added[0].key;
     select(next.added[0].key);
     setBatchOpen(false);
@@ -154,6 +156,17 @@ export function ProductOptionsEditor({ draft, onChange, validation, validationRe
         <div className={styles.section}>
           {presets && <>
             <div className={styles.presets}>
+              {suggested.length > 0 && <>
+                <p className={styles.hint} id="category-preset-label">Параметры из этой категории</p>
+                <div role="group" aria-labelledby="category-preset-label" className={styles.actions}>
+                  {suggested.map(preset => {
+                    const label = preset.map(({ name, unit }) => unit ? `${name}, ${unit}` : name).join(" · ");
+                    return <button key={JSON.stringify(preset)} type="button" className="option" onClick={() => choosePreset(preset)}>
+                      <Icon name="copy" size={16} /><span>{label}</span>
+                    </button>;
+                  })}
+                </div>
+              </>}
               <p className={styles.hint} id="quick-option-label">Начать с одного параметра</p>
               <div role="group" aria-labelledby="quick-option-label" className={styles.actions}>
                 {Object.entries(quickOptions).map(([label, option]) => <button key={label} type="button" className="option"
@@ -238,7 +251,7 @@ export function ProductOptionsEditor({ draft, onChange, validation, validationRe
       <ProductOptionsPreview draft={draft} selected={selected} select={select} title={title} sku={sku} basePrice={basePrice}
         heading={previewHeading} focusVariant={focusRow} />
     </div>
-    {batchOpen && <VariantListDialog draft={draft} close={() => setBatchOpen(false)} add={addBatch} />}
+    {batchOpen && <VariantListDialog draft={draft} basePrice={basePrice} close={() => setBatchOpen(false)} add={addBatch} />}
     {confirmation && <CatalogDialog title={"preset" in confirmation ? "Заменить параметры?" : "Удалить параметр?"} close={() => setConfirmation(undefined)}>
       <p>{"preset" in confirmation ? "Текущие параметры и введённые варианты будут заменены." : "Значения этого параметра будут удалены из вариантов."}</p>
       <div className={`${styles.actions} ${styles.dialogActions}`}>
