@@ -1,5 +1,5 @@
 import { revalidatePath } from "next/cache";
-import { currentShop, staleProduct, stalePublication, staleShop, store } from "@/entities/seller";
+import { currentShop, staleCategory, staleProduct, stalePublication, staleShop, store } from "@/entities/seller";
 import { readCatalogForm, readGallery, readImage } from "./upload";
 
 const fail = (error: string, status = 400) => Response.json({ error }, { status });
@@ -27,6 +27,8 @@ export async function POST(request: Request) {
   const action = form.get("action");
   const token = form.get("revision");
   const revision = typeof token === "string" && form.getAll("revision").length === 1 ? token : "";
+  const categoryToken = form.get("categoryRevision");
+  const categoryRevision = typeof categoryToken === "string" && form.getAll("categoryRevision").length === 1 ? categoryToken : "";
   if ((action === "publish" || action === "archive") &&
       (form.getAll("on").length !== 1 || (flag !== "true" && flag !== "false"))) {
     return fail("Укажите видимость.");
@@ -68,6 +70,13 @@ export async function POST(request: Request) {
       break;
     }
     case "save": {
+      const mode = form.get("categoryMode");
+      if (mode === null) return fail("Обновите страницу и заново выберите категорию товара.", 409);
+      if (form.getAll("categoryMode").length !== 1 || (mode !== "existing" && mode !== "create") ||
+          form.getAll("category").length !== 1 || typeof form.get("category") !== "string" ||
+          (mode === "existing" ? !categoryRevision : form.has("categoryRevision"))) {
+        return fail("Выберите категорию из списка или создайте новую.");
+      }
       const photo = await readImage(form, "photo");
       if (typeof photo === "string") return fail(photo);
       const gallery = await readGallery(form);
@@ -78,8 +87,9 @@ export async function POST(request: Request) {
     case "category": {
       const previous = form.get("previous") ?? "";
       const name = form.get("name");
-      if (typeof previous !== "string" || typeof name !== "string") return fail("Проверьте название категории.");
-      const result = catalog.saveCategory(owner, previous, name);
+      if (typeof previous !== "string" || typeof name !== "string" ||
+          form.getAll("previous").length > 1 || form.getAll("name").length !== 1) return fail("Проверьте название категории.");
+      const result = catalog.saveCategory(owner, previous, name, previous.trim() ? categoryRevision : undefined);
       if (result && "catalog" in result) {
         return Response.json({ error: result.error, catalog: result.catalog }, { status: result.status });
       }
@@ -100,9 +110,9 @@ export async function POST(request: Request) {
     }
     default: return fail("Неизвестное действие.");
   }
-  if (error === staleShop || error === stalePublication) {
+  if (error === staleCategory || error === staleShop || error === stalePublication) {
     return Response.json({
-      error: revision ? error : "Обновите страницу, чтобы проверить последнюю версию магазина.",
+      error: revision || error === staleCategory ? error : "Обновите страницу, чтобы проверить последнюю версию магазина.",
       catalog: catalog.editorSnapshot(owner),
     }, { status: 409 });
   }

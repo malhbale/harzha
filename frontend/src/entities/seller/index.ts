@@ -6,7 +6,7 @@ export { store } from "./store";
 export { staleProduct } from "./product-input";
 export { authRequest, cookieName, readOwner, sessionCookie, unavailable, migrationRequired } from "./auth";
 export type { Listing } from "./catalog";
-export { staleShop, stalePublication } from "./catalog";
+export { staleCategory, staleShop, stalePublication } from "./catalog";
 
 export async function currentShop() {
   const token = (await cookies()).get(cookieName)?.value;

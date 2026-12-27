@@ -10,12 +10,15 @@ import type { Send } from "./dashboard";
 import { afterCategoryRename, matches, searchListing, type Mode } from "./metrics";
 import { CatalogDialog, listingStatus, ProductDetailBody } from "./product-detail";
 import { ProductEditor } from "./product-editor";
+import type { CategoryChange, CategoryRef, CategoryRequest } from "./product-form";
 import styles from "./products.module.css";
 
 type Props = {
   items: Listing[];
   categories: string[];
-  categoryChange?: { previous: string; name: string };
+  categoryRefs: CategoryRef[];
+  categoryChange?: CategoryChange;
+  categoryRequest?: CategoryRequest;
   busy: boolean;
   send: Send;
   clearError: () => void;
@@ -62,7 +65,7 @@ function availabilityLabel(item: Listing) {
 
 export function Inventory({
   items, categories, categoryChange, busy, send, clearError, published = false, error, hero, query, setQuery, mode, setMode, resetKey,
-  selection, onEditing, onProductDirty,
+  selection, onEditing, onProductDirty, categoryRefs, categoryRequest,
 }: Props) {
   const [sort, setSort] = useState<Sort>("");
   const [category, setCategory] = useState("");
@@ -76,6 +79,7 @@ export function Inventory({
   const addButton = useRef<HTMLButtonElement>(null);
   const activeTab = useRef<HTMLButtonElement>(null);
   const editorOpener = useRef("");
+  const originalCategoryId = useRef<string | undefined>(undefined);
   const restoreFocus = useRef(false);
 
   const hasItems = items.length > 0;
@@ -104,6 +108,19 @@ export function Inventory({
   useEffect(() => { setPage(0); }, [query]);
 
   useEffect(() => {
+    if (!categoryRequest || editor !== undefined) return;
+    setPage(0);
+    setSort("");
+    setCategory(categoryRequest.name);
+    setSelectedId("");
+    setSuccess("");
+    if (categoryRequest.create) openEditor(null);
+    else requestAnimationFrame(() => document.getElementById("seller-products-title")?.focus({ preventScroll: true }));
+    // This is a one-off navigation request, not a filter to reapply on every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [categoryRequest]);
+
+  useEffect(() => {
     if (!success) return;
     const timer = window.setTimeout(() => setSuccess(""), 5000);
     return () => window.clearTimeout(timer);
@@ -113,12 +130,18 @@ export function Inventory({
     if (!categoryChange) return;
     const { previous, name } = categoryChange;
     setCategory(value => value === previous ? name : value);
-    setEditor(item => item?.category === previous
-      ? afterCategoryRename(item, items.find(current => current.id === item.id), name)
-      : item);
-    // Apply each rename once, against its own server response.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [categoryChange]);
+
+  useEffect(() => {
+    // Both local edits and conflicts from another tab can deliver a renamed
+    // category. Only advance the product revision for the very same category
+    // and only if every other value in the saved product is unchanged.
+    const current = categoryRefs.find(entry => entry.id === originalCategoryId.current);
+    if (!current) return;
+    setEditor(item => item && item.category !== current.name
+      ? afterCategoryRename(item, items.find(row => row.id === item.id), current.name)
+      : item);
+  }, [items, categoryRefs]);
 
   useEffect(() => {
     if (!selection) return;
@@ -165,6 +188,7 @@ export function Inventory({
     setOverlay(undefined);
     setMobileId("");
     editorOpener.current = triggerId ?? (item ? `select-listing-${item.id}` : "");
+    originalCategoryId.current = item ? categoryRefs.find(entry => entry.name === item.category)?.id : undefined;
     if (item) setSelectedId(item.id);
     setEditor(item);
     onEditing(true);
@@ -275,8 +299,8 @@ export function Inventory({
   }
 
   if (editor !== undefined) {
-    const currentCategory = editor ? items.find(item => item.id === editor.id)?.category : undefined;
-    return <ProductEditor item={editor} currentCategory={currentCategory} categories={categories} published={published}
+    return <ProductEditor item={editor} items={items} currentCategory={editor?.category ?? category} categories={categoryRefs}
+      categoryChange={categoryChange} published={published} clearError={clearError}
       busy={busy} error={error} cancel={closeEditor} save={save} onProductDirty={onProductDirty} />;
   }
 
@@ -297,7 +321,7 @@ export function Inventory({
     <div className={styles.layout} data-detail={!!selected}>
       <section id="seller-products" className={styles.catalog} aria-labelledby="seller-products-title">
         <div className={styles.toolbar}>
-          <Heading id="seller-products-title">Товары</Heading>
+          <Heading id="seller-products-title" tabIndex={-1}>Товары</Heading>
           <div className={styles.toolbarActions}>
             {hasItems && <button type="button" className="icon-button" onClick={() => openOverlay({ type: "filters" })} disabled={busy}
               aria-label="Фильтры и сортировка" title="Фильтры и сортировка" aria-haspopup="dialog" data-active={!!(category || sort)}>

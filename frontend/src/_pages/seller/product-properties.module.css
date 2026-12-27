@@ -1,0 +1,54 @@
+.section {
+  min-width: 0;
+  container-type: inline-size;
+}
+
+.body, .rowFields, .suggestions {
+  display: grid;
+  min-width: 0;
+  align-items: start;
+  gap: 8px;
+}
+
+.body { padding-block-start: 4px; }
+
+.row {
+  min-width: 0;
+  margin: 0;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--canvas);
+}
+
+.rowFields { grid-template-columns: minmax(0, 1fr); }
+.remove { justify-self: end; }
+.action { justify-self: start; }
+.action, .choice { border-color: var(--border); text-align: start; }
+
+.suggestions {
+  padding-block-start: 8px;
+  border-top: 1px solid var(--line);
+}
+
+.choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+
+.choice { padding-inline: 10px; }
+.choice span { min-width: 0; overflow-wrap: anywhere; }
+.more[open] > summary svg { transform: rotate(180deg); }
+
+@container (min-width: 20rem) {
+  .rowFields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .name, .remove { grid-column: 1 / -1; }
+}
+
+@container (min-width: 35rem) {
+  .rowFields { grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) minmax(0, .85fr) auto; }
+  .name, .remove { grid-column: auto; }
+  .remove { margin-block-start: 1.5rem; }
+}

@@ -73,7 +73,26 @@
 }
 .field { gap: 5px; }
 .fields, .basic { gap: 10px; }
-.basicsRow { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: 8px; }
+.categoryLabel, .categorySwitch { display: flex; align-items: center; gap: 4px; }
+.categoryLabel { flex-wrap: wrap; justify-content: space-between; }
+.categorySwitch {
+  min-width: 0;
+  min-height: 44px;
+  justify-self: start;
+  color: var(--accent-text);
+  font-size: .875rem;
+  font-weight: 750;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.categorySwitch:hover { text-decoration: underline; text-underline-offset: .2em; }
+/* The native picker keeps its full hit area. Its visible label can wrap. */
+.field .categoryPicker { position: relative; justify-content: space-between; padding-block: 10px; }
+.categoryPicker > span { min-width: 0; color: var(--text); overflow-wrap: anywhere; }
+.categoryPicker > select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.categoryPicker[data-error=true] { border-color: var(--error); }
+.priceField { display: grid; align-items: end; gap: 8px; min-width: 0; }
+.priceField .field { width: min(100%, 20rem); }
 .categoryName, .photoError { min-width: 0; overflow-wrap: anywhere; }
 .photoSection { min-width: 0; border-top: 1px solid var(--line); padding-block-start: 10px; }
 .mainPhoto { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; align-items: center; }
@@ -161,7 +180,7 @@
 .swatch input { font-variant-numeric: tabular-nums; text-transform: uppercase; }
 .variantActions { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; padding-block-start: 8px; }
 .propertyActions { display: flex; justify-content: flex-end; }
-.simplePanel { gap: 4px; }
+.simplePanel { gap: 10px; }
 .simpleActions { justify-content: space-between; }
 .stock { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; font-size: .875rem; font-weight: 700; cursor: pointer; }
 .stock input, .visibilityChoice input { width: 24px; height: 24px; flex: none; }
@@ -190,7 +209,6 @@
 .editorFooter .categoryName { padding: 8px 10px; border: 1px solid var(--error); border-radius: var(--radius-sm); }
 .editor :is(input, select, textarea, button, summary) { scroll-margin-block: 92px calc(var(--nav-clearance, 0px) + 86px); }
 @container editor (min-width: 17rem) {
-  .basicsRow { grid-template-columns: minmax(0, .85fr) minmax(0, 1.15fr); }
   .visibilityChoices { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.5rem), 1fr)); }
 }
 @container editor (min-width: 27rem) {
@@ -198,6 +216,10 @@
   .visibilityChoices { display: flex; }
 }
 @container editor (min-width: 40rem) {
+  .priceField { grid-template-columns: minmax(0, 18rem) minmax(0, 1fr); gap: 16px; }
+  .simplePanel { grid-template-columns: minmax(0, 18rem) minmax(0, 1fr); align-items: end; gap: 12px 20px; }
+  .simplePanel .priceField { grid-template-columns: 1fr; gap: 8px; }
+  .simplePanel > :is(h3, p) { grid-column: 1 / -1; }
   .editorGrid { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 20px; align-items: start; }
   .photoSection { padding-inline-start: 20px; padding-block-start: 0; border-inline-start: 1px solid var(--line); border-top: 0; }
 }

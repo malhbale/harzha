@@ -4,6 +4,17 @@
 .axes summary span { min-width: 0; overflow-wrap: anywhere; }
 .axes[open] summary svg { transform: rotate(180deg); }
 .axes .section { padding-block-start: 4px; }
+.presets {
+  display: grid;
+  min-width: 0;
+  gap: 6px;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--canvas);
+}
+.presets .actions + p { margin-block-start: 4px; }
+.presets button { padding-inline: 12px; }
 .section > button { justify-self: start; }
 .section :is(h4, p) { margin: 0; }
 .section h4, .preview h4 { font-size: .9375rem; font-weight: 800; }
@@ -21,6 +32,15 @@
 .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.75rem), 1fr)); gap: 8px; align-items: start; }
 .field { display: grid; gap: 5px; min-width: 0; font-size: .875rem; font-weight: 700; }
 .error { color: var(--error); font-size: .875rem; font-weight: 650; }
+.batchDialog[open] :is(button, textarea) { scroll-margin-block: 8px; }
+.batchHelp {
+  display: grid;
+  gap: 4px;
+  color: var(--muted);
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.batchHelp strong { color: var(--text); }
 .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .actions button { max-width: 100%; }
 .actions svg { flex: none; }

@@ -1,13 +1,15 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import type { FormEvent, Ref } from "react";
+import type { FormEvent } from "react";
 import type { ProductVariant } from "@/entities/product";
 import type { Listing } from "@/entities/seller";
-import { parsePrice } from "@/shared/lib/money";
+import { formatCompactRubles, parsePrice } from "@/shared/lib/money";
 import { Feedback } from "@/shared/ui/feedback";
 import { Icon } from "@/shared/ui/icon";
 import { CatalogDialog } from "./product-detail";
+import { ProductCategory } from "./product-category";
+import { afterLocalRename, defaultVariantPrice, type CategoryChange, type CategoryDraft, type CategoryRef } from "./product-form";
 import { ProductOptionsEditor } from "./product-options";
 import { optionsDraft, optionsFormData, validateOptions } from "./product-options-model";
 import { appendProductPhotos, ProductPhotos } from "./product-photos";
@@ -18,10 +20,13 @@ import styles from "./inventory.module.css";
 type Props = {
   item: Listing | null;
   currentCategory?: string;
-  categories: string[];
+  categories: CategoryRef[];
+  categoryChange?: CategoryChange;
+  items: Listing[];
   busy: boolean;
   published: boolean;
   error?: string;
+  clearError: () => void;
   cancel: () => void;
   save: (form: FormData) => Promise<void>;
   onProductDirty: (value: boolean) => void;
@@ -56,7 +61,7 @@ function revealEditorFocus(field: HTMLElement, footer: HTMLElement | null) {
   });
 }
 
-export function ProductEditor({ item, currentCategory = "", categories, busy, published, error, cancel, save, onProductDirty }: Props) {
+export function ProductEditor({ item, currentCategory = "", categories, categoryChange, items, busy, published, error, clearError, cancel, save, onProductDirty }: Props) {
   const legacy = !!item && item.options === undefined;
   const configured = !!item?.options?.length;
   const [productMode, setProductMode] = useState<"simple" | "clothing" | "options">(legacy ? "clothing" : configured ? "options" : "simple");
@@ -67,7 +72,7 @@ export function ProductEditor({ item, currentCategory = "", categories, busy, pu
   const [choices, setChoices] = useState(() => configured ? optionsDraft(item, true) : undefined);
   const [validationRequest, setValidationRequest] = useState(0);
   const [title, setTitle] = useState(item?.title ?? "");
-  const [basePrice, setBasePrice] = useState(item ? String(item.priceKopecks / 100) : "");
+  const [basePrice, setBasePrice] = useState(item && !item.automaticPrice ? String(item.priceKopecks / 100) : "");
   const [checked, setChecked] = useState(false);
   const [properties, setProperties] = useState<PropertyDraft[]>(() => (item?.attributes ?? [])
     .map((property, key) => ({ ...property, key })));
@@ -79,12 +84,13 @@ export function ProductEditor({ item, currentCategory = "", categories, busy, pu
   const [confirmLeave, setConfirmLeave] = useState(false);
   const [confirmSimple, setConfirmSimple] = useState(false);
   const [missingMain, setMissingMain] = useState(false);
-  const [categoryChoice, setCategoryChoice] = useState<string>();
+  const [category, setCategory] = useState<CategoryDraft>(() => ({
+    selected: categories.find(entry => entry.name === currentCategory), create: !categories.length, custom: "",
+  }));
   const form = useRef<HTMLFormElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const saveError = useRef<HTMLDivElement>(null);
   const editorFooter = useRef<HTMLDivElement>(null);
-  const categorySelect = useRef<HTMLSelectElement>(null);
   const variantList = useRef<HTMLDivElement>(null);
   const stockInput = useRef<HTMLInputElement>(null);
   const nextVariant = useRef(0);
@@ -92,14 +98,21 @@ export function ProductEditor({ item, currentCategory = "", categories, busy, pu
   const focusVariant = useRef<number | null>(null);
   const focusStock = useRef(false);
   const focusOptions = useRef(false);
-  const selectedCategory = categoryChoice ?? currentCategory;
-  const categoryUnavailable = !!selectedCategory && !categories.includes(selectedCategory);
   const simple = productMode === "simple";
   const inStock = simpleStock ?? true;
   const canRemoveOptions = (!legacy && !configured) || item?.variants.length === 1;
   const optionsValidation = choices && validateOptions(choices, properties);
   const titleError = checked && !title.trim() ? "Введите название товара." : undefined;
-  const priceError = checked && parsePrice(basePrice) === undefined ? "Укажите цену в рублях, например 850,50." : undefined;
+  const optionNames = simple ? [] : legacy ? ["Цвет", "Размер"] : choices?.options.map(option => option.name) ?? [];
+  const automaticPrice = simple ? undefined : defaultVariantPrice(legacy ? variants : choices?.variants ?? []);
+  const effectivePrice = basePrice || automaticPrice || "";
+  const priceError = checked && parsePrice(effectivePrice) === undefined
+    ? !simple && !basePrice ? "Укажите основную цену или заполните цены всех вариантов." : "Укажите цену в рублях, например 850,50."
+    : undefined;
+
+  useEffect(() => {
+    if (categoryChange) setCategory(previous => afterLocalRename(previous, categoryChange));
+  }, [categoryChange]);
 
   useEffect(() => {
     const title = heading.current;
@@ -183,10 +196,6 @@ export function ProductEditor({ item, currentCategory = "", categories, busy, pu
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy) return;
-    if (categoryUnavailable) {
-      categorySelect.current?.focus();
-      return;
-    }
     if (productMode === "options" && !optionsValidation?.valid) {
       setValidationRequest(value => value + 1);
       return;
@@ -209,10 +218,30 @@ export function ProductEditor({ item, currentCategory = "", categories, busy, pu
       form.set("originalCategory", currentCategory);
       form.set("revision", item.revision ?? "");
     }
-    if (selectedCategory) form.set("existingCategory", "true");
+    form.set("categoryMode", category.create ? "create" : "existing");
+    if (!category.create && category.selected) {
+      form.set("existingCategory", "true");
+      form.set("categoryRevision", category.selected.revision);
+    }
     appendProductPhotos(form, photos, item?.gallery ?? []);
     void save(form);
   }
+
+  const priceField = <div className={styles.priceField}>
+    <div className={styles.field}>
+      <label htmlFor="product-price">{simple ? "Цена, ₽" : "Основная цена, ₽"}</label>
+      <input className="control" name="price" inputMode="decimal" value={basePrice} onChange={event => setBasePrice(event.target.value)}
+        id="product-price" aria-invalid={!!priceError || undefined}
+        aria-describedby={priceError ? "product-price-error" : simple ? undefined : "product-price-help"}
+        placeholder={automaticPrice ? "Необязательно" : "Например, 850"}
+        pattern={PRICE} title="Укажите цену в рублях, например 850 или 850,50" required={!automaticPrice} />
+    </div>
+    {priceError ? <p className={styles.fieldError} id="product-price-error">{priceError}</p>
+      : !simple && <p className={styles.hint} id="product-price-help">
+        {automaticPrice && !basePrice ? `У всех вариантов своя цена. Минимальная — ${formatCompactRubles(parsePrice(automaticPrice)!)}. Общую цену можно не указывать.`
+          : "Для вариантов без своей цены. Можно оставить пустой, если цена есть у каждого варианта."}
+      </p>}
+  </div>;
 
   return <>
   <form ref={form} className={styles.editor} onSubmit={submit} onChange={() => setDirty(true)}
@@ -237,17 +266,8 @@ export function ProductEditor({ item, currentCategory = "", categories, busy, pu
                 maxLength={100} pattern={NON_BLANK} required />
               {titleError && <p className={styles.fieldError} id="product-title-error">{titleError}</p>}
             </div>
-            <div className={styles.basicsRow}>
-              <div className={styles.field}>
-                <label htmlFor="product-price">Цена, ₽</label>
-                <input className="control" name="price" inputMode="decimal" value={basePrice} onChange={event => setBasePrice(event.target.value)}
-                  id="product-price" aria-invalid={!!priceError || undefined} aria-describedby={priceError ? "product-price-error" : undefined}
-                  pattern={PRICE} title="Укажите цену в рублях, например 850 или 850,50" required />
-                {priceError && <p className={styles.fieldError} id="product-price-error">{priceError}</p>}
-              </div>
-              <CategoryField selected={selectedCategory} categories={categories} unavailable={categoryUnavailable} checked={checked}
-                selectRef={categorySelect} onSelect={value => setCategoryChoice(value === currentCategory && value ? undefined : value)} />
-            </div>
+            <ProductCategory draft={category} categories={categories} checked={checked}
+              onChange={value => { setCategory(value); setDirty(true); if (error) clearError(); }} />
           </div>
         </section>
 
@@ -258,34 +278,16 @@ export function ProductEditor({ item, currentCategory = "", categories, busy, pu
         }} missingMain={missingMain} />
       </div>
 
-      <section className={styles.panel}>
-        <fieldset className={styles.visibility} aria-describedby="product-visibility-note">
-          <legend>Видимость товара</legend>
-          <div className={styles.visibilityChoices}>
-            <label className={styles.visibilityChoice}>
-              <input type="radio" name="draft" value="true" checked={draft} onChange={() => setDraft(true)} />
-              <span>Черновик</span>
-            </label>
-            <label className={styles.visibilityChoice}>
-              <input type="radio" name="draft" value="false" checked={!draft} onChange={() => setDraft(false)} />
-              <span>Показывать на витрине</span>
-            </label>
-          </div>
-          <p id="product-visibility-note" className={styles.hint}>
-            {draft ? "Товар виден только вам." : published ? "После сохранения товар будет виден покупателям."
-              : "Товар появится после публикации витрины."}
-          </p>
-        </fieldset>
-      </section>
-
+      {!simple && <section className={styles.panel} aria-label="Основная цена">{priceField}</section>}
       {productMode === "options" && choices && optionsValidation ? <ProductOptionsEditor
         draft={choices} onChange={value => { setChoices(value); setDirty(true); }} validation={optionsValidation}
-        validationRequest={validationRequest} presets={!configured} title={title} sku={item?.sku ?? ""} basePrice={basePrice}
+        validationRequest={validationRequest} presets={!configured} title={title} sku={item?.sku ?? ""} basePrice={effectivePrice}
         newKey={type => `${type}-${nextChoice.current++}`}
         removeOptions={canRemoveOptions ? () => configured ? setConfirmSimple(true) : disableOptions() : undefined} />
       : <section className={`${styles.panel} ${simple ? styles.simplePanel : ""}`} aria-labelledby="product-stock-title">
-        <h3 id="product-stock-title">{simple ? "Наличие" : "Цвет и размер"}</h3>
+        <h3 id="product-stock-title">{simple ? "Цена и наличие" : "Цвет и размер"}</h3>
         {simple ? <>
+          {priceField}
           <div className={styles.simpleActions}>
             <label className={styles.stock}>
               <input ref={stockInput} type="checkbox" checked={inStock} onChange={event => setSimpleStock(event.target.checked)} /> В наличии
@@ -294,6 +296,7 @@ export function ProductEditor({ item, currentCategory = "", categories, busy, pu
               <Icon name="plus" size={18} /> {legacy ? "Вернуть цвет и размер" : "Добавить варианты"}
             </button>
           </div>
+          {!legacy && !configured && !choices && <p className={styles.hint}>Добавьте варианты, только если покупатель выбирает, например, вес или цвет.</p>}
           {legacy && <p className={styles.hint}>После сохранения цвет и размер исчезнут из карточки товара.
             {!!variants[0]?.price.trim() && " Будет действовать основная цена товара."}</p>}
           {configured && <p className={styles.hint}>После сохранения покупатель сможет заказать товар без выбора. Для сохранённых корзин потребуется добавить товар снова.</p>}
@@ -352,11 +355,30 @@ export function ProductEditor({ item, currentCategory = "", categories, busy, pu
           <summary className={styles.disclosureLabel}>Описание <Icon name="down" size={18} /></summary>
           <textarea className="control" name="description" aria-label="Описание" rows={4} maxLength={1500} defaultValue={item?.description} />
         </details>
-        <ProductProperties properties={properties} onChange={next => {
-          setProperties(next);
-          setDirty(true);
-        }} />
+        <ProductProperties properties={properties} items={items} optionNames={optionNames}
+          category={category.create ? "" : categories.find(entry => entry.revision === category.selected?.revision)?.name ?? ""}
+          onChange={next => { setProperties(next); setDirty(true); }} />
       </section>
+      <section className={styles.panel}>
+        <fieldset className={styles.visibility} aria-describedby="product-visibility-note">
+          <legend>Видимость товара</legend>
+          <div className={styles.visibilityChoices}>
+            <label className={styles.visibilityChoice}>
+              <input type="radio" name="draft" value="true" checked={draft} onChange={() => setDraft(true)} />
+              <span>Черновик</span>
+            </label>
+            <label className={styles.visibilityChoice}>
+              <input type="radio" name="draft" value="false" checked={!draft} onChange={() => setDraft(false)} />
+              <span>Показывать на витрине</span>
+            </label>
+          </div>
+          <p id="product-visibility-note" className={styles.hint}>
+            {draft ? "Товар виден только вам." : published ? "После сохранения товар будет виден покупателям."
+              : "Товар появится после публикации витрины."}
+          </p>
+        </fieldset>
+      </section>
+
       <div ref={editorFooter} className={styles.editorFooter}>
         {error && <div id="product-save-error" ref={saveError} tabIndex={-1} className={styles.categoryName}><Feedback error={error} /></div>}
         <div className={styles.formActions}>
@@ -384,46 +406,6 @@ export function ProductEditor({ item, currentCategory = "", categories, busy, pu
     </div>
   </CatalogDialog>}
   </>;
-}
-
-function CategoryField({ selected, categories, unavailable, checked, selectRef, onSelect }: {
-  selected: string;
-  categories: string[];
-  unavailable: boolean;
-  checked: boolean;
-  selectRef: Ref<HTMLSelectElement>;
-  onSelect: (value: string) => void;
-}) {
-  const hasChoices = categories.length > 0 || unavailable;
-  const [custom, setCustom] = useState("");
-  const empty = checked && !selected && !custom.trim();
-
-  return <div className={styles.field}>
-    {hasChoices && <>
-      <div className={styles.field}>
-        <label htmlFor="product-category">Категория</label>
-        <select id="product-category" ref={selectRef} className="control" name={selected && !unavailable ? "category" : undefined}
-          value={selected} aria-invalid={unavailable || undefined}
-          aria-describedby={unavailable ? "product-category-error" : undefined}
-          onChange={event => onSelect(event.target.value)}>
-          <option value="">Новая</option>
-          {unavailable && <option value={selected} disabled>Категория недоступна</option>}
-          {categories.map(category => <option key={category} value={category}>{category}</option>)}
-        </select>
-      </div>
-      {unavailable
-        ? <div id="product-category-error" className={styles.categoryName}>
-          <Feedback error={`Категория «${selected}» больше недоступна. Выберите другую или введите новую.`} />
-        </div>
-        : selected.length > 15 && <p className={`${styles.hint} ${styles.categoryName}`} aria-hidden="true">{selected}</p>}
-    </>}
-    {!selected && <label>{hasChoices ? "Название новой категории" : "Категория"}
-      <input className="control" name="category" maxLength={48} pattern={NON_BLANK} required value={custom}
-        aria-invalid={empty || undefined} aria-describedby={empty ? "product-category-empty" : undefined}
-        onChange={event => setCustom(event.target.value)} />
-    </label>}
-    {empty && <p className={styles.fieldError} id="product-category-empty">Введите название категории.</p>}
-  </div>;
 }
 
 function SwatchField({ swatch = "", variant, onChange }: { swatch?: string; variant: number; onChange: (value: string) => void }) {

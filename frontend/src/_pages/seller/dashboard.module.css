@@ -6,7 +6,7 @@
   gap: clamp(12px, 2.2vw, 22px);
 }
 
-.management { min-width: 0; max-width: 54rem; }
+.management { min-width: 0; max-width: 54rem; container: management / inline-size; }
 
 .panel {
   display: grid;
@@ -88,6 +88,23 @@
 .categoryRow h3 { overflow-wrap: anywhere; }
 .categoryRow p { margin-top: 3px; }
 .categoryRow .actions { justify-self: start; }
+.categorySearch { width: min(100%, 28rem); }
+.categoryLink {
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  gap: 6px;
+  min-width: 0;
+  min-height: 44px;
+  color: var(--accent-text);
+  font-size: .875rem;
+  font-weight: 720;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.categoryLink svg, .categoryRow svg, .categorySearch svg { flex: none; }
+.categoryLink:hover { text-decoration: underline; text-underline-offset: .2em; }
+.resumeProduct { padding: 12px 12px 4px; background: var(--canvas); border-radius: var(--radius); }
 .categoryEditor {
   padding: 12px;
   border: 1px solid var(--line);
@@ -276,7 +293,7 @@
 }
 .designForm :is(input, button, summary) { scroll-margin-block-start: 78px; }
 
-@media (min-width: 640px) {
+@container management (min-width: 35rem) {
   .inlineForm, .categoryRow { grid-template-columns: minmax(0, 1fr) auto; }
 }
 @container appearance (width < 52rem) {

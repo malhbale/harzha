@@ -1,90 +1,138 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
+import type { Listing } from "@/entities/seller";
 import type { ProductAttribute } from "@/shared/model/product";
 import { Icon } from "@/shared/ui/icon";
-import styles from "./inventory.module.css";
+import { MAX_PROPERTIES, PROPERTY_LENGTHS, propertyErrors, propertySuggestions } from "./product-properties-model";
+import inventoryStyles from "./inventory.module.css";
+import styles from "./product-properties.module.css";
 
 export type PropertyDraft = ProductAttribute & { key: number };
 
-const MAX_PROPERTIES = 15;
+const QUICK_SUGGESTIONS = 4;
+const fields = [
+  { field: "name", label: "Название" },
+  { field: "value", label: "Значение" },
+  { field: "unit", label: "Единица измерения" },
+] as const;
 
-export function ProductProperties({ properties, onChange }: {
+function focusField(field?: HTMLElement | null) {
+  field?.focus({ preventScroll: true });
+  field?.scrollIntoView({ block: "center", inline: "nearest", behavior: "instant" });
+}
+
+export function ProductProperties({ properties, onChange, items, category, optionNames }: {
   properties: PropertyDraft[];
   onChange: (properties: PropertyDraft[]) => void;
+  items: Listing[];
+  category: string;
+  optionNames: string[];
 }) {
+  const id = useId();
   const [checked, setChecked] = useState(false);
   const disclosure = useRef<HTMLDetailsElement>(null);
-  const rows = useRef<HTMLDivElement>(null);
   const addButton = useRef<HTMLButtonElement>(null);
-  const nextKey = useRef(properties.length);
-  const focusIndex = useRef<number | null>(null);
-
-  function openRows() {
-    if (disclosure.current) disclosure.current.open = true;
-  }
+  const nextKey = useRef(Math.max(-1, ...properties.map(property => property.key)) + 1);
+  const focusTarget = useRef<string | null>(null);
+  const availableSlots = Math.max(0, MAX_PROPERTIES - properties.length);
+  const suggestions = propertySuggestions(items, category, properties, optionNames);
+  const quickChoices = [...suggestions.category, ...suggestions.shop];
+  const categoryBatch = suggestions.category.slice(0, availableSlots);
+  const validation = propertyErrors(properties, optionNames);
 
   useEffect(() => {
-    if (focusIndex.current === null) return;
-    openRows();
-    const field = rows.current?.children[focusIndex.current]?.querySelector("input") ?? addButton.current;
-    focusIndex.current = null;
-    field?.focus({ preventScroll: true });
-    field?.scrollIntoView({ block: "center", behavior: "instant" });
+    if (focusTarget.current === null) return;
+    if (disclosure.current) disclosure.current.open = true;
+    const field = document.getElementById(focusTarget.current) ?? addButton.current;
+    focusTarget.current = null;
+    focusField(field);
   }, [properties]);
 
-  function update(key: number, patch: Partial<ProductAttribute>) {
-    onChange(properties.map(property => property.key === key ? { ...property, ...patch } : property));
+  function add(definitions: Array<Pick<ProductAttribute, "name" | "unit">>) {
+    const additions = definitions.slice(0, availableSlots).map(definition => ({
+      ...definition, key: nextKey.current++, value: "",
+    }));
+    const first = additions[0];
+    if (!first) return;
+    focusTarget.current = `${id}-${first.name ? "value" : "name"}-${first.key}`;
+    onChange([...properties, ...additions]);
   }
 
-  return <section className={styles.properties} aria-label="Характеристики для карточки">
-    {properties.length > 0 ? <details className={styles.disclosure} ref={disclosure} onInvalidCapture={() => {
-      openRows();
+  function remove(index: number) {
+    const neighbour = properties[index + 1] ?? properties[index - 1];
+    focusTarget.current = neighbour ? `${id}-name-${neighbour.key}` : `${id}-add`;
+    onChange(properties.filter((_, position) => position !== index));
+  }
+
+  function suggestionButton(definition: Pick<ProductAttribute, "name" | "unit">) {
+    const { name, unit } = definition;
+    return <button key={name} type="button" className={`option ${styles.choice}`} onClick={() => add([definition])}>
+      <Icon name="plus" size={16} /> <span><span className="sr-only">Добавить </span>{name}{unit && `, ${unit}`}</span>
+    </button>;
+  }
+
+  return <section className={styles.section} aria-labelledby={`${id}-title`}>
+    <details ref={disclosure} className={inventoryStyles.disclosure} onInvalidCapture={event => {
+      event.currentTarget.open = true;
       setChecked(true);
+      const field = event.target;
+      if (!(field instanceof HTMLInputElement)) return;
+      if (field.form?.querySelector("input:invalid, select:invalid, textarea:invalid") !== field) return;
+      requestAnimationFrame(() => {
+        if (field.isConnected && !field.validity.valid && document.activeElement !== field) focusField(field);
+      });
     }}>
-      <summary className={styles.disclosureLabel}>
-        <span>Характеристики для карточки <small>{properties.length}</small></span><Icon name="down" size={18} />
+      <summary className={inventoryStyles.disclosureLabel} id={`${id}-title`}>
+        <span>Характеристики для карточки {properties.length > 0 && <small>{properties.length}</small>}</span>
+        <Icon name="down" size={18} />
       </summary>
-      <div className={styles.variants} ref={rows}>
-        {properties.map(({ key, name, value, unit }, index) => {
-          const nameId = `property-name-${key}`;
-          const valueId = `property-value-${key}`;
-          const emptyName = checked && !name.trim();
-          const emptyValue = checked && !value.trim();
-          return <fieldset className={styles.variant} key={key}>
-            <legend>Характеристика {index + 1}</legend>
-            <div className={styles.variantFields}>
-              <div className={styles.field}>
-                <label htmlFor={nameId}>Название</label>
-                <input id={nameId} className="control" value={name} onChange={event => update(key, { name: event.target.value })}
-                  maxLength={40} pattern=".*\S.*" required aria-invalid={emptyName || undefined}
-                  aria-describedby={emptyName ? `${nameId}-error` : undefined} />
-                {emptyName && <p className={styles.fieldError} id={`${nameId}-error`}>Введите название.</p>}
-              </div>
-              <div className={styles.field}>
-                <label htmlFor={valueId}>Значение</label>
-                <input id={valueId} className="control" value={value} onChange={event => update(key, { value: event.target.value })}
-                  maxLength={120} pattern=".*\S.*" required aria-invalid={emptyValue || undefined}
-                  aria-describedby={emptyValue ? `${valueId}-error` : undefined} />
-                {emptyValue && <p className={styles.fieldError} id={`${valueId}-error`}>Введите значение.</p>}
-              </div>
-              <label>Единица измерения (необязательно)
-                <input className="control" value={unit ?? ""} onChange={event => update(key, { unit: event.target.value })} maxLength={12} />
-              </label>
-            </div>
-            <div className={styles.propertyActions}>
-              <button type="button" className={`icon-button ${styles.danger}`} aria-label={`Удалить характеристику ${index + 1}`}
-                title="Удалить характеристику" onClick={() => {
-                  focusIndex.current = Math.min(index, properties.length - 2);
-                  onChange(properties.filter(property => property.key !== key));
-                }}><Icon name="trash" size={18} /></button>
-            </div>
-          </fieldset>;
-        })}
+      <div className={styles.body}>
+        <p className={inventoryStyles.hint}>Характеристики описывают товар в карточке. Параметры выбора задают варианты покупки.</p>
+        {!properties.length && !quickChoices.length && <p className={inventoryStyles.hint}>
+          Например, укажите материал, состав или страну производства.
+        </p>}
+        {properties.map((property, index) => <fieldset className={styles.row} key={property.key}>
+          <legend className="sr-only">Характеристика {index + 1}</legend>
+          <div className={styles.rowFields}>
+            {fields.map(({ field, label }) => {
+              const fieldId = `${id}-${field}-${property.key}`;
+              const value = property[field] ?? "";
+              const error = validation[index][field];
+              const showError = !!error && (checked || !!value);
+              return <div key={field} className={field === "name" ? `${inventoryStyles.field} ${styles.name}` : inventoryStyles.field}>
+                <label htmlFor={fieldId}>{label}</label>
+                <input id={fieldId} className="control" value={value}
+                  ref={input => input?.setCustomValidity(error ?? "")}
+                  onChange={event => onChange(properties.map(entry => entry.key === property.key
+                    ? { ...entry, [field]: event.target.value } : entry))}
+                  maxLength={PROPERTY_LENGTHS[field]} required={field !== "unit"}
+                  placeholder={field === "unit" ? "Необязательно" : undefined}
+                  aria-invalid={showError || undefined} aria-describedby={showError ? `${fieldId}-error` : undefined} />
+                {showError && <p className={inventoryStyles.fieldError} id={`${fieldId}-error`}>{error}</p>}
+              </div>;
+            })}
+            <button type="button" className={`icon-button ${inventoryStyles.danger} ${styles.remove}`} aria-label={
+              property.name.trim() ? `Удалить характеристику «${property.name.trim()}»` : `Удалить характеристику ${index + 1}`
+            } title="Удалить характеристику" onClick={() => remove(index)}><Icon name="trash" size={18} /></button>
+          </div>
+        </fieldset>)}
+        <button id={`${id}-add`} ref={addButton} type="button" className={`option ${styles.action}`}
+          disabled={!availableSlots} onClick={() => add([{ name: "" }])}>
+          <Icon name="plus" size={18} /> Добавить характеристику
+        </button>
+        {availableSlots > 0 && quickChoices.length > 0 && <div className={styles.suggestions}>
+          <p className={inventoryStyles.hint}>Из каталога. Значения заполните для этого товара.</p>
+          <div className={styles.choices}>{quickChoices.slice(0, QUICK_SUGGESTIONS).map(suggestionButton)}</div>
+          {quickChoices.length > QUICK_SUGGESTIONS && <details className={styles.more}>
+            <summary className={inventoryStyles.disclosureLabel}>Ещё названия <Icon name="down" size={16} /></summary>
+            <div className={styles.choices}>{quickChoices.slice(QUICK_SUGGESTIONS).map(suggestionButton)}</div>
+          </details>}
+          {categoryBatch.length > 1 && <button type="button" className={`option ${styles.action}`}
+            onClick={() => add(categoryBatch.map(({ name }) => ({ name })))}>
+            <Icon name="copy" size={16} /> Добавить названия из категории ({categoryBatch.length})
+          </button>}
+        </div>}
+        {!availableSlots && <p className={inventoryStyles.hint}>Добавлено 15 характеристик. Удалите одну, чтобы добавить новую.</p>}
       </div>
-    </details> : <h3>Характеристики для карточки</h3>}
-    <button ref={addButton} type="button" className="option" disabled={properties.length >= MAX_PROPERTIES} onClick={() => {
-      focusIndex.current = properties.length;
-      onChange([...properties, { key: nextKey.current++, name: "", value: "" }]);
-    }}><Icon name="plus" size={18} /> Добавить характеристику</button>
-    {properties.length >= MAX_PROPERTIES && <p className={styles.hint}>Достигнут предел в 15 характеристик.</p>}
+    </details>
   </section>;
 }

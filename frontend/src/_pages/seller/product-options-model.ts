@@ -1,6 +1,6 @@
 import type { Listing } from "@/entities/seller";
-import { parsePrice } from "@/shared/lib/money";
-import { normalizeText, propertyKey, valueKey, type ProductAttribute } from "@/shared/model/product";
+import { parsePrice } from "../../shared/lib/money.ts";
+import { normalizeText, propertyKey, valueKey, type ProductAttribute } from "../../shared/model/product.ts";
 
 export type OptionDraft = { key: string; id?: string; name: string; unit: string };
 export type CombinationDraft = { key: string; values: string[]; price: string; inStock: boolean; swatch: string };
@@ -8,7 +8,16 @@ export type OptionsDraft = { options: OptionDraft[]; variants: CombinationDraft[
 
 export const MAX_OPTIONS = 4;
 export const MAX_COMBINATIONS = 100;
+export const MAX_OPTION_VALUE = 64;
 export const HEX_COLOR = /^#[0-9a-f]{6}$/i;
+
+export const quickOptions = {
+  "Вес": { name: "Вес", unit: "г" },
+  "Объём": { name: "Объём", unit: "мл" },
+  "Цвет": { name: "Цвет", unit: "" },
+  "Формат": { name: "Формат", unit: "" },
+  "Свой параметр": { name: "", unit: "" },
+} satisfies Record<string, Pick<OptionDraft, "name" | "unit">>;
 
 export const templates = {
   "Кофе": [{ name: "Вес", unit: "г" }, { name: "Помол", unit: "" }],
@@ -16,12 +25,15 @@ export const templates = {
   "Одежда": [{ name: "Цвет", unit: "" }, { name: "Размер", unit: "" }],
 } satisfies Record<string, Pick<OptionDraft, "name" | "unit">[]>;
 
-export type Template = keyof typeof templates;
-
 export const hasColorOption = (options: OptionDraft[]) => options.some(option => propertyKey(option.name) === "цвет");
 
 export function newCombination(key: string, count: number, inStock = true): CombinationDraft {
   return { key, values: Array<string>(count).fill(""), price: "", inStock, swatch: "" };
+}
+
+export function combinationKey(values: string[], count: number) {
+  const keys = values.map(valueKey);
+  return keys.length === count && keys.every(Boolean) ? JSON.stringify(keys) : undefined;
 }
 
 export function optionsDraft(item: Listing | null, inStock: boolean): OptionsDraft {
@@ -89,18 +101,19 @@ export function validateOptions({ options, variants }: OptionsDraft, attributes:
   const combinations = new Set<string>();
   const color = hasColorOption(options);
   const rows = variants.map(variant => {
-    const key = variant.values.map(valueKey);
-    const complete = key.every(Boolean);
-    const serialized = JSON.stringify(key);
-    const duplicate = complete && combinations.has(serialized);
-    if (complete) combinations.add(serialized);
+    const key = combinationKey(variant.values, options.length);
+    const duplicate = key && combinations.has(key);
+    if (key) combinations.add(key);
     return {
-      values: key.map(value => !value ? "Введите значение." : undefined),
+      values: options.map((_, index) => {
+        const value = normalizeText(variant.values[index] ?? "");
+        return !value ? "Введите значение." : value.length > MAX_OPTION_VALUE ? `Введите до ${MAX_OPTION_VALUE} символов.` : undefined;
+      }),
       price: variant.price.trim() && parsePrice(variant.price) === undefined ? "Введите цену, например 850,50." : undefined,
       swatch: color && variant.swatch.trim() && !HEX_COLOR.test(variant.swatch.trim()) ? "Введите цвет в формате #RRGGBB." : undefined,
       duplicate: duplicate ? "Такое сочетание уже есть." : undefined,
     };
   });
-  return { fields, rows, valid: !fields.some(Boolean) && rows.every(row =>
+  return { fields, rows, valid: variants.length <= MAX_COMBINATIONS && !fields.some(Boolean) && rows.every(row =>
     !row.values.some(Boolean) && !row.price && !row.swatch && !row.duplicate) };
 }

@@ -35,7 +35,20 @@ export function CatalogDialog({ title, children, close, className, actions }: {
   }, []);
 
   return <dialog ref={dialog} className={`${styles.dialog} ${className ?? ""}`} aria-labelledby={titleId}
-    onCancel={event => { event.preventDefault(); close(); }}>
+    onKeyDown={event => {
+      // Repeated native close requests can become non-cancelable. Keep Escape
+      // under the same draft confirmation as the explicit close button.
+      if (event.key !== "Escape" || event.defaultPrevented || event.nativeEvent.isComposing) return;
+      event.preventDefault();
+      if (!event.repeat) close();
+    }}
+    onCancel={event => { event.preventDefault(); close(); }}
+    onClose={event => {
+      // A platform back gesture can still close the native dialog while the
+      // caller has only switched it to its confirmation state.
+      const element = event.currentTarget;
+      if (element === dialog.current && element.isConnected && !element.open) element.showModal();
+    }}>
     <div className={styles.detailTop}>
       <h2 id={titleId}>{title}</h2>
       <div className={styles.dialogActions}>

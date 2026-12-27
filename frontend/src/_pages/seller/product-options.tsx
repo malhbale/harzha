@@ -1,15 +1,18 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { Icon } from "@/shared/ui/icon";
 import { CatalogDialog } from "./product-detail";
+import { VariantListDialog } from "./product-options-batch-dialog";
+import { appendVariantList } from "./product-options-batch";
 import {
-  hasColorOption, MAX_COMBINATIONS, MAX_OPTIONS, newCombination, templates,
-  type CombinationDraft, type OptionDraft, type OptionsDraft, type Template, type validateOptions,
+  hasColorOption, MAX_COMBINATIONS, MAX_OPTIONS, MAX_OPTION_VALUE, newCombination, quickOptions, templates,
+  type CombinationDraft, type OptionDraft, type OptionsDraft, type validateOptions,
 } from "./product-options-model";
 import { ProductOptionsPreview } from "./product-options-preview";
 import styles from "./product-options.module.css";
 import inventoryStyles from "./inventory.module.css";
 
-type Confirmation = { template: Template } | { option: number };
+type Preset = Pick<OptionDraft, "name" | "unit">[];
+type Confirmation = { preset: Preset } | { option: number };
 
 function focusDraftField(field?: HTMLElement | null, block: ScrollLogicalPosition = "center") {
   const disclosure = field?.closest("details");
@@ -32,6 +35,8 @@ export function ProductOptionsEditor({ draft, onChange, validation, validationRe
 }) {
   const [selected, select] = useState(draft.variants[0].key);
   const [confirmation, setConfirmation] = useState<Confirmation>();
+  const [batchOpen, setBatchOpen] = useState(false);
+  const [checkParameters, setCheckParameters] = useState(false);
   const section = useRef<HTMLElement>(null);
   const previewHeading = useRef<HTMLHeadingElement>(null);
   const focusKey = useRef<string>(null);
@@ -39,6 +44,8 @@ export function ProductOptionsEditor({ draft, onChange, validation, validationRe
   const { options, variants } = draft;
   const showErrors = validationRequest > 0;
   const showSwatch = hasColorOption(options);
+  const atLimit = variants.length >= MAX_COMBINATIONS;
+  const usesBasePrice = variants.some(variant => !variant.price.trim());
 
   useEffect(() => {
     if (!focusKey.current) return;
@@ -81,22 +88,29 @@ export function ProductOptionsEditor({ draft, onChange, validation, validationRe
     });
   }
 
-  function applyTemplate(template: Template) {
-    const nextOptions = templates[template].map(option => ({ ...option, key: newKey("option") }));
+  function applyPreset(preset: Preset) {
+    const nextOptions = preset.map(option => ({ ...option, key: newKey("option") }));
     const row = newCombination(newKey("variant"), nextOptions.length, variants[0].inStock);
     focusKey.current = nextOptions[0].key;
+    setCheckParameters(false);
     select(row.key);
     onChange({ options: nextOptions, variants: [row] });
   }
 
-  function chooseTemplate(template: Template) {
-    const hasInput = options.some(option => option.name.trim() || option.unit.trim()) ||
+  function choosePreset(preset: Preset) {
+    if (options.length === preset.length && options.every(({ name, unit }, index) =>
+      name.trim() === preset[index].name && unit.trim() === preset[index].unit)) {
+      focusRow(options[0].key);
+      return;
+    }
+    const hasInput = options.some(option => option.id || option.name.trim() || option.unit.trim()) ||
       variants.length > 1 || variants.some(variant => variant.price.trim() || variant.swatch.trim() || variant.values.some(value => value.trim()));
-    if (hasInput) setConfirmation({ template });
-    else applyTemplate(template);
+    if (hasInput) setConfirmation({ preset });
+    else applyPreset(preset);
   }
 
   function addVariant(index?: number) {
+    if (atLimit) return;
     const key = newKey("variant");
     focusKey.current = key;
     const next = [...variants];
@@ -104,6 +118,22 @@ export function ProductOptionsEditor({ draft, onChange, validation, validationRe
     else next.splice(index + 1, 0, { ...variants[index], key, values: [...variants[index].values] });
     select(key);
     onChange({ options, variants: next });
+  }
+
+  function openBatch() {
+    const invalid = validation.fields.findIndex(Boolean);
+    if (invalid !== -1) {
+      setCheckParameters(true);
+      focusRow(options[invalid].key);
+    } else setBatchOpen(true);
+  }
+
+  function addBatch(values: string[][]) {
+    const next = appendVariantList(draft, values, () => newKey("variant"));
+    focusKey.current = next.added[0].key;
+    select(next.added[0].key);
+    setBatchOpen(false);
+    onChange({ options, variants: next.variants });
   }
 
   function removeVariant(index: number) {
@@ -114,7 +144,7 @@ export function ProductOptionsEditor({ draft, onChange, validation, validationRe
   }
 
   return <section ref={section} className={inventoryStyles.panel} aria-labelledby="product-options-title">
-    <h3 id="product-options-title" tabIndex={-1}>Что выбирает покупатель?</h3>
+    <h3 id="product-options-title" tabIndex={-1}>Варианты товара</h3>
     <div className={styles.editor}>
       <details className={styles.axes} open={presets}>
         <summary className={inventoryStyles.disclosureLabel}>
@@ -123,10 +153,17 @@ export function ProductOptionsEditor({ draft, onChange, validation, validationRe
         </summary>
         <div className={styles.section}>
           {presets && <>
-            <p className={styles.hint}>Начните с шаблона или задайте до четырёх своих параметров.</p>
-            <div role="group" aria-label="Шаблоны параметров" className={styles.actions}>
-              {(Object.keys(templates) as Template[]).map(template => <button key={template} type="button" className="option"
-                onClick={() => chooseTemplate(template)}>{template}</button>)}
+            <div className={styles.presets}>
+              <p className={styles.hint} id="quick-option-label">Начать с одного параметра</p>
+              <div role="group" aria-labelledby="quick-option-label" className={styles.actions}>
+                {Object.entries(quickOptions).map(([label, option]) => <button key={label} type="button" className="option"
+                  onClick={() => choosePreset([option])}>{label}</button>)}
+              </div>
+              <p className={styles.hint} id="option-template-label">Шаблоны</p>
+              <div role="group" aria-labelledby="option-template-label" className={styles.actions}>
+                {Object.entries(templates).map(([label, preset]) => <button key={label} type="button" className="option"
+                  onClick={() => choosePreset(preset)}>{label}</button>)}
+              </div>
             </div>
           </>}
           <div className={styles.rows}>
@@ -134,7 +171,7 @@ export function ProductOptionsEditor({ draft, onChange, validation, validationRe
               <legend>Параметр {index + 1}</legend>
               <div className={styles.grid}>
                 <DraftInput label="Название параметра" value={option.name} maxLength={40}
-                  update={name => updateOption(index, { name })} error={showErrors ? validation.fields[index] : undefined} />
+                  update={name => updateOption(index, { name })} error={showErrors || checkParameters ? validation.fields[index] : undefined} />
                 <DraftInput label="Единица измерения (необязательно)" value={option.unit} maxLength={12}
                   update={unit => updateOption(index, { unit })} />
               </div>
@@ -151,22 +188,34 @@ export function ProductOptionsEditor({ draft, onChange, validation, validationRe
           </button>}
         </div>
       </details>
-      <ProductOptionsPreview draft={draft} selected={selected} select={select} title={title} sku={sku} basePrice={basePrice}
-        heading={previewHeading} focusVariant={focusRow} />
-      <div className={`${styles.section} ${styles.variantSection}`}>
-        <h4>Сочетания</h4>
-        <p className={styles.hint}>Без своей цены вариант продаётся по цене товара.</p>
+      <section className={`${styles.section} ${styles.variantSection}`} aria-labelledby="variant-list-title">
+        <h4 id="variant-list-title">Варианты</h4>
+        {options.length > 1 && <p className={styles.hint}>Укажите доступные сочетания параметров, по одному на вариант.</p>}
+        {usesBasePrice && <p className={styles.hint}>{basePrice.trim()
+          ? "Для вариантов без своей цены действует основная цена товара."
+          : "Укажите основную цену товара для вариантов без своей цены."}</p>}
+        <div className={styles.actions}>
+          <button type="button" className="option" disabled={atLimit} onClick={() => addVariant()}>
+            <Icon name="plus" size={18} /> Добавить вариант
+          </button>
+          <button type="button" className="option" disabled={atLimit} onClick={openBatch}>Добавить списком</button>
+        </div>
+        {atLimit && <p className={styles.hint}>Достигнут предел в {MAX_COMBINATIONS} вариантов.</p>}
         <div className={styles.rows}>
           {variants.map((variant, index) => {
             const issues = validation.rows[index];
             return <fieldset className={styles.row} key={variant.key} data-draft-row={variant.key}>
               <legend>Вариант {index + 1}</legend>
               <div className={styles.grid}>
-                {options.map((option, position) => <DraftInput key={option.key} label={option.name.trim() || `Значение параметра ${position + 1}`}
-                  value={variant.values[position]} maxLength={64}
-                  error={(showErrors ? issues.values[position] : undefined) ?? (position === 0 ? issues.duplicate : undefined)}
-                  update={value => updateVariant(index, { values: variant.values.map((current, column) => column === position ? value : current) })} />)}
-                <DraftInput label="Цена варианта, ₽ (необязательно)" value={variant.price} maxLength={14} inputMode="decimal"
+                {options.map((option, position) => {
+                  const name = option.name.trim() || `Значение параметра ${position + 1}`;
+                  const unit = option.unit.trim();
+                  return <DraftInput key={option.key} label={unit ? `${name}, ${unit}` : name}
+                    value={variant.values[position]} maxLength={MAX_OPTION_VALUE}
+                    error={(showErrors ? issues.values[position] : undefined) ?? (position === 0 ? issues.duplicate : undefined)}
+                    update={value => updateVariant(index, { values: variant.values.map((current, column) => column === position ? value : current) })} />;
+                })}
+                <DraftInput label="Цена варианта, ₽" value={variant.price} maxLength={14} inputMode="decimal"
                   error={issues.price} update={price => updateVariant(index, { price })} />
                 {showSwatch && <DraftInput label="Образец цвета HEX (необязательно)" value={variant.swatch} maxLength={7}
                   error={issues.swatch} update={swatch => updateVariant(index, { swatch })} />}
@@ -176,7 +225,7 @@ export function ProductOptionsEditor({ draft, onChange, validation, validationRe
                   onChange={event => updateVariant(index, { inStock: event.target.checked })} /> В наличии</label>
                 <button type="button" className="option" onClick={() => { select(variant.key); focusDraftField(previewHeading.current, "start"); }}
                   aria-label={`Сверить вариант ${index + 1}`}>Сверить</button>
-                <button type="button" className="icon-button" disabled={variants.length >= MAX_COMBINATIONS} onClick={() => addVariant(index)}
+                <button type="button" className="icon-button" disabled={atLimit} onClick={() => addVariant(index)}
                   aria-label={`Копировать вариант ${index + 1}`} title="Копировать вариант"><Icon name="copy" size={18} /></button>
                 {variants.length > 1 && <button type="button" className={`icon-button ${inventoryStyles.danger}`} onClick={() => removeVariant(index)}
                   aria-label={`Удалить вариант ${index + 1}`} title="Удалить вариант"><Icon name="trash" size={18} /></button>}
@@ -184,22 +233,21 @@ export function ProductOptionsEditor({ draft, onChange, validation, validationRe
             </fieldset>;
           })}
         </div>
-        <button type="button" className="option" disabled={variants.length >= MAX_COMBINATIONS} onClick={() => addVariant()}>
-          <Icon name="plus" size={18} /> Добавить вариант
-        </button>
-        {variants.length >= MAX_COMBINATIONS && <p className={styles.hint}>Достигнут предел в 100 вариантов.</p>}
         {removeOptions && <button type="button" className="option" onClick={removeOptions}>Оставить товар без вариантов</button>}
-      </div>
+      </section>
+      <ProductOptionsPreview draft={draft} selected={selected} select={select} title={title} sku={sku} basePrice={basePrice}
+        heading={previewHeading} focusVariant={focusRow} />
     </div>
-    {confirmation && <CatalogDialog title={"template" in confirmation ? "Заменить параметры?" : "Удалить параметр?"} close={() => setConfirmation(undefined)}>
-      <p>{"template" in confirmation ? "Шаблон заменит текущие параметры и сочетания в редакторе." : "Значения этого параметра будут удалены из сочетаний в редакторе."}</p>
+    {batchOpen && <VariantListDialog draft={draft} close={() => setBatchOpen(false)} add={addBatch} />}
+    {confirmation && <CatalogDialog title={"preset" in confirmation ? "Заменить параметры?" : "Удалить параметр?"} close={() => setConfirmation(undefined)}>
+      <p>{"preset" in confirmation ? "Текущие параметры и введённые варианты будут заменены." : "Значения этого параметра будут удалены из вариантов."}</p>
       <div className={`${styles.actions} ${styles.dialogActions}`}>
         <button type="button" className="secondary-button" onClick={() => setConfirmation(undefined)}>Отмена</button>
         <button type="button" className="primary-button" onClick={() => {
-          if ("template" in confirmation) applyTemplate(confirmation.template);
+          if ("preset" in confirmation) applyPreset(confirmation.preset);
           else removeOption(confirmation.option);
           setConfirmation(undefined);
-        }}>{"template" in confirmation ? "Заменить" : "Удалить параметр"}</button>
+        }}>{"preset" in confirmation ? "Заменить" : "Удалить параметр"}</button>
       </div>
     </CatalogDialog>}
   </section>;

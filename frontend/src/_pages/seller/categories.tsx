@@ -3,11 +3,14 @@ import type { Listing } from "@/entities/seller";
 import { Feedback } from "@/shared/ui/feedback";
 import { Icon } from "@/shared/ui/icon";
 import type { Send } from "./dashboard";
+import type { CategoryRef, CategoryRequest } from "./product-form";
 import styles from "./dashboard.module.css";
 
 type Props = {
   active: boolean;
-  categories: string[];
+  categories: CategoryRef[];
+  editingProduct: boolean;
+  openProducts: (request?: CategoryRequest) => void;
   items: Listing[];
   send: Send;
   busy: boolean;
@@ -17,7 +20,7 @@ type Props = {
   setDirty: (dirty: boolean) => void;
 };
 
-type Edit = { name: string; kind: "rename"; value: string; missing?: boolean } | { name: string; kind: "remove" };
+type Edit = CategoryRef & ({ kind: "rename"; value: string; missing?: boolean } | { kind: "remove" });
 const plurals = new Intl.PluralRules("ru");
 
 function itemCount(count: number) {
@@ -25,21 +28,24 @@ function itemCount(count: number) {
   return `${count} ${plural === "one" ? "товар" : plural === "few" ? "товара" : "товаров"}`;
 }
 
-export function Categories({ active, categories, items, send, busy, saving, error, clearError, setDirty }: Props) {
+export function Categories({ active, categories, items, send, busy, saving, error, clearError, setDirty, editingProduct, openProducts }: Props) {
   const [name, setName] = useState("");
+  const [query, setQuery] = useState("");
+  const [created, setCreated] = useState<string>();
   const [edit, setEdit] = useState<Edit>();
   const [target, setTarget] = useState<string>();
   const [success, setSuccess] = useState<string>();
   const [unavailableRemoval, setUnavailableRemoval] = useState<string>();
   const management = useRef<HTMLDivElement>(null);
   const createInput = useRef<HTMLInputElement>(null);
+  const searchInput = useRef<HTMLInputElement>(null);
   const renameInput = useRef<HTMLInputElement>(null);
   const createSubmit = useRef<HTMLButtonElement>(null);
   const renameSubmit = useRef<HTMLButtonElement>(null);
   const opener = useRef<HTMLButtonElement>(null);
   const renameNotice = useRef<HTMLParagraphElement>(null);
   const removalNotice = useRef<HTMLParagraphElement>(null);
-  const missing = Boolean(edit && !categories.includes(edit.name) && !(saving && target === edit.name));
+  const missing = Boolean(edit && !categories.some(category => category.revision === edit.revision) && !(saving && target === edit.name));
   const missingRename = edit?.kind === "rename" && (missing || edit.missing) ? edit : undefined;
   const missingRenameName = missingRename?.name;
   const missingRemoval = edit?.kind === "remove" && missing ? edit.name : unavailableRemoval;
@@ -61,7 +67,7 @@ export function Categories({ active, categories, items, send, busy, saving, erro
       setUnavailableRemoval(edit.name);
       setEdit(undefined);
     } else if (!edit.missing) {
-      // Category identity is its name. Recreating it must not revive this edit.
+      // Reusing a name in another tab must not revive the original edit.
       setEdit({ ...edit, missing: true });
     }
   }, [edit, missing]);
@@ -88,10 +94,17 @@ export function Categories({ active, categories, items, send, busy, saving, erro
     return () => cancelAnimationFrame(frame);
   }, [active, missingRenameName, missingRemoval]);
   const counts = new Map<string, number>();
-  for (const item of items) counts.set(item.category, (counts.get(item.category) ?? 0) + 1);
+  const archived = new Map<string, number>();
+  for (const item of items) {
+    counts.set(item.category, (counts.get(item.category) ?? 0) + 1);
+    if (item.archived) archived.set(item.category, (archived.get(item.category) ?? 0) + 1);
+  }
+  const shown = categories.filter(category => category.name.toLowerCase().includes(query.trim().toLowerCase()));
+  const recentlyCreated = created && categories.find(category => category.name === created);
 
   function clearMessages() {
     clearError();
+    setCreated(undefined);
     setSuccess(undefined);
     setUnavailableRemoval(undefined);
   }
@@ -105,30 +118,35 @@ export function Categories({ active, categories, items, send, busy, saving, erro
     });
   }
 
-  async function change(previous: string, value: string) {
+  async function change(previous: string, value: string, revision?: string) {
     clearMessages();
     setTarget(previous);
     const form = new FormData();
     form.set("previous", previous);
     form.set("name", value);
+    if (revision) form.set("categoryRevision", revision);
     if (!await send("category", form)) return false;
+    setQuery("");
     setSuccess(previous ? value ? "Категория переименована." : "Категория удалена." : "Категория добавлена.");
     return true;
   }
 
   async function create(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    const form = event.currentTarget;
     const value = name.trim();
     if (busy || hasEdit || !value) return;
     createSubmit.current?.focus();
     if (!await change("", value)) return;
+    form.reset();
+    setCreated(value);
     setName("");
     requestAnimationFrame(() => createInput.current?.focus());
   }
 
   async function saveEdit(value: string) {
     if (!edit || busy || missing || missingRename || (edit.kind === "remove" && (counts.get(edit.name) ?? 0) > 0)) return;
-    if (!await change(edit.name, value)) return;
+    if (!await change(edit.name, value, edit.revision)) return;
     setEdit(undefined);
     requestAnimationFrame(() => createInput.current?.focus());
   }
@@ -136,6 +154,7 @@ export function Categories({ active, categories, items, send, busy, saving, erro
   return <div className={styles.management} ref={management}>
     <section className={styles.panel} aria-labelledby="create-category">
       <h2 id="create-category">Новая категория</h2>
+      <p className={styles.muted}>Категории объединяют товары на витрине. Достаточно названия.</p>
       <form className={styles.inlineForm} onSubmit={create}>
         <label className={styles.field}>
           Название категории
@@ -158,15 +177,30 @@ export function Categories({ active, categories, items, send, busy, saving, erro
         </div>
       </form>
       <Feedback error={target === "" ? error : undefined} success={success} />
+      {recentlyCreated && !editingProduct && <button type="button" className={styles.categoryLink} disabled={busy}
+        onClick={() => openProducts({ name: recentlyCreated.name, create: true })}>
+        <Icon name="plus" size={18} /> Добавить товар в «{recentlyCreated.name}»
+      </button>}
+      {editingProduct && <div className={styles.resumeProduct}>
+        <p className={styles.muted}>У вас открыт товар. Вы можете выбрать категорию в его карточке.</p>
+        <button type="button" className={styles.categoryLink} disabled={busy} onClick={() => openProducts()}>
+          К открытому товару <Icon name="right" size={18} />
+        </button>
+      </div>}
     </section>
     <section className={styles.panel} aria-labelledby="category-list">
       <div className={styles.panelHeading}>
         <h2 id="category-list">Категории магазина</h2>
-        {counts.size > 0 && <p className={styles.muted}>Удалить категорию можно после переноса всех её товаров, в том числе архивных.</p>}
+        {counts.size > 0 && <p className={styles.muted}>Удалить можно только пустую категорию. Товары в архиве тоже учитываются.</p>}
       </div>
+      {(categories.length > 5 || query) && <label className={`control ${styles.categorySearch}`}>
+        <Icon name="search" size={18} />
+        <input ref={searchInput} type="search" value={query} onChange={event => setQuery(event.target.value)} disabled={busy || hasEdit}
+          aria-label="Поиск по категориям" placeholder="Найти категорию" maxLength={48} />
+      </label>}
       {missingRename && <div className={styles.categoryEditor}>
         <p ref={renameNotice} tabIndex={-1} role="alert" className={`feedback ${styles.categoryNotice}`}>
-          Категория «{missingRename.name}» удалена или переименована в другой вкладке.
+          Категория «{missingRename.name}» изменилась в другой вкладке.
         </p>
         <p className={styles.muted} id="category-missing-help">Название из черновика можно скопировать. Чтобы продолжить работу со списком, нажмите «Отмена».</p>
         <label className={styles.field}>Новое название
@@ -178,34 +212,43 @@ export function Categories({ active, categories, items, send, busy, saving, erro
         </div>
       </div>}
       {missingRemoval && <p ref={removalNotice} tabIndex={-1} className={`${styles.muted} ${styles.categoryNotice}`} role="status">
-        Категория «{missingRemoval}» исчезла из списка. Подтверждение удаления закрыто.
+        Категория «{missingRemoval}» изменилась. Подтверждение удаления закрыто.
       </p>}
-      {categories.length ? <ul className={styles.categoryList}>
-        {categories.map(category => {
+      {shown.length ? <ul className={styles.categoryList}>
+        {shown.map(entry => {
+          const category = entry.name;
           const count = counts.get(category) ?? 0;
-          const editing = edit?.name === category && !missingRename;
+          const archive = archived.get(category) ?? 0;
+          const editing = edit?.revision === entry.revision && !missingRename;
           const savingRow = saving && target === category;
-          return <li key={category}>
+          return <li key={entry.id}>
             <div className={styles.categoryRow}>
               <div>
                 <h3>{category}</h3>
-                <p className={styles.muted}>{itemCount(count)}</p>
+                {count && !editingProduct ? <button className={styles.categoryLink} type="button" disabled={busy || hasEdit}
+                  aria-label={`Открыть товары категории «${category}»`} onClick={() => openProducts({ name: category, create: false })}>
+                  {itemCount(count)}{archive > 0 && ` · в архиве ${archive}`} <Icon name="right" size={16} />
+                </button> : <p className={styles.muted}>{itemCount(count)}{archive > 0 && ` · в архиве ${archive}`}</p>}
               </div>
               <div className={styles.actions}>
-                <button type="button" className="secondary-button" disabled={busy || hasEdit} aria-expanded={editing && edit.kind === "rename"}
+                {!editingProduct && <button type="button" className="option" disabled={busy || hasEdit}
+                  aria-label={`Добавить товар в категорию «${category}»`} onClick={() => openProducts({ name: category, create: true })}>
+                  <Icon name="plus" size={17} /> Товар
+                </button>}
+                <button type="button" className="icon-button" disabled={busy || hasEdit} aria-expanded={editing && edit.kind === "rename"}
                   aria-label={`Переименовать категорию «${category}»`} onClick={event => {
                     opener.current = event.currentTarget;
                     clearMessages();
-                    setEdit({ name: category, kind: "rename", value: category });
+                    setEdit({ ...entry, kind: "rename", value: category });
                     requestAnimationFrame(() => renameInput.current?.focus());
-                  }}>Переименовать</button>
+                  }} title="Переименовать категорию"><Icon name="edit" size={18} /></button>
                 <button type="button" className={`icon-button ${styles.danger}`} disabled={busy || hasEdit || count > 0}
                   aria-expanded={editing && edit.kind === "remove"}
                   aria-label={`Удалить категорию «${category}»`}
                   title={count ? "В категории есть товары" : "Удалить категорию"} onClick={event => {
                     opener.current = event.currentTarget;
                     clearMessages();
-                    setEdit({ name: category, kind: "remove" });
+                    setEdit({ ...entry, kind: "remove" });
                   }}><Icon name="trash" size={18} /></button>
               </div>
             </div>
@@ -245,7 +288,13 @@ export function Categories({ active, categories, items, send, busy, saving, erro
             </div>}
           </li>;
         })}
-      </ul> : <p className={styles.muted}>Категорий пока нет. Добавьте первую, чтобы сгруппировать товары.</p>}
+      </ul> : query ? <div>
+        <p className={styles.muted} role="status">Таких категорий нет.</p>
+        <button type="button" className={styles.categoryLink} onClick={() => {
+          setQuery("");
+          requestAnimationFrame(() => (searchInput.current ?? createInput.current)?.focus());
+        }}>Сбросить поиск</button>
+      </div> : <p className={styles.muted}>Категорий пока нет. Добавьте первую, чтобы сгруппировать товары.</p>}
     </section>
   </div>;
 }

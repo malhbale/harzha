@@ -5,7 +5,7 @@ import { choiceLabel, propertyValue } from "@/shared/model/product";
 import { draftValues, optionValueNames, type OptionsDraft } from "./product-options-model";
 import styles from "./product-options.module.css";
 
-const views = ["Фильтр", "Карточка", "Сообщение"] as const;
+const views = ["Карточка", "Фильтр", "Сообщение"] as const;
 
 export function ProductOptionsPreview({ draft, selected, select, title, sku, basePrice, heading, focusVariant }: {
   draft: OptionsDraft;
@@ -17,13 +17,14 @@ export function ProductOptionsPreview({ draft, selected, select, title, sku, bas
   heading: Ref<HTMLHeadingElement>;
   focusVariant: (key: string) => void;
 }) {
-  const [view, setView] = useState<(typeof views)[number]>("Фильтр");
+  const [view, setView] = useState<(typeof views)[number]>("Карточка");
   const index = Math.max(0, draft.variants.findIndex(row => row.key === selected));
   const variant = draft.variants[index];
   const names = optionValueNames(draft);
   const values = draftValues(draft.options, variant, names);
   const selection = choiceLabel(values);
-  const price = parsePrice(variant.price.trim() ? variant.price : basePrice);
+  const variantPrice = variant.price.trim();
+  const price = parsePrice(variantPrice || basePrice);
   const stock = variant.inStock ? "В наличии" : "Нет в наличии";
   const name = title.trim() || "Название товара";
   const ready = values.length === draft.options.length;
@@ -63,7 +64,7 @@ export function ProductOptionsPreview({ draft, selected, select, title, sku, bas
         </p>}
         {view === "Сообщение" && !sku && <p className={styles.hint}>Артикул появится после сохранения товара.</p>}
         <p className={styles.previewMeta}>
-          {price === undefined ? <span>Укажите цену товара или варианта.</span>
+          {price === undefined ? <span>{variantPrice ? "Проверьте цену варианта." : "Укажите основную цену товара или цену варианта."}</span>
             : (view !== "Сообщение" || !ready) && <strong>{formatCompactRubles(price)}</strong>}
           <span>{stock}</span>
         </p>

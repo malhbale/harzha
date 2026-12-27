@@ -13,6 +13,7 @@ import { logout } from "./actions";
 import { Categories } from "./categories";
 import { Designer } from "./designer";
 import { Inventory } from "./inventory";
+import type { CategoryChange, CategoryRef, CategoryRequest } from "./product-form";
 import { Settings } from "./settings";
 import { matches, metrics, type Mode } from "./metrics";
 import { DashboardDialog, WidgetForm, useWidgets, type Panel } from "./dashboard-dialog";
@@ -23,6 +24,7 @@ type Catalog = {
   published: boolean;
   appearance: Appearance;
   categories: string[];
+  categoryRefs: CategoryRef[];
   settings: ShopSettings;
   revisions: Record<"appearance" | "settings" | "publish", string>;
 };
@@ -91,7 +93,7 @@ function useEditorBase<T>(saved: T, revision: string) {
 }
 
 export function Dashboard({ owner, initial }: { owner: string; initial: Catalog }) {
-  const [{ items, published, appearance, categories, settings, revisions }, setCatalog] = useState(initial);
+  const [{ items, published, appearance, categories, categoryRefs, settings, revisions }, setCatalog] = useState(initial);
   const [section, setSection] = useState<Section>("overview");
   const [visited, setVisited] = useState<Section[]>([]);
   const [panel, setPanel] = useState<Panel>();
@@ -99,7 +101,8 @@ export function Dashboard({ owner, initial }: { owner: string; initial: Catalog 
   const [query, setQuery] = useState("");
   const [mode, setMode] = useState<Mode>("all");
   const [selection, setSelection] = useState<{ id: string }>();
-  const [categoryChange, setCategoryChange] = useState<{ previous: string; name: string }>();
+  const [categoryChange, setCategoryChange] = useState<CategoryChange>();
+  const [categoryRequest, setCategoryRequest] = useState<CategoryRequest>();
   const [resetKey, setResetKey] = useState(0);
   const [widgets, setWidgets] = useWidgets(owner);
   const search = useRef<HTMLInputElement>(null);
@@ -173,7 +176,9 @@ export function Dashboard({ owner, initial }: { owner: string; initial: Catalog 
         const missingCategory = action === "category" && response.status === 404;
         if ((response.status === 409 || missingCategory) && data.catalog) {
           setCatalog(data.catalog);
-          if (missingCategory) setCategoryChange({ previous: String(form.get("previous")), name: "" });
+          if (missingCategory) setCategoryChange({
+            previous: String(form.get("previous")), name: "", revision: String(form.get("categoryRevision")),
+          });
           if (action === "publish") {
             show("overview");
             requestAnimationFrame(() => workspace.current?.focus());
@@ -185,7 +190,11 @@ export function Dashboard({ owner, initial }: { owner: string; initial: Catalog 
       if (action === "settings") infoBase.setDirty(false);
       if (action === "appearance") designBase.setDirty(false);
       if (action === "category" && form.get("previous")) {
-        setCategoryChange({ previous: String(form.get("previous")), name: String(form.get("name")).trim() });
+        const name = String(form.get("name")).trim();
+        const revision = String(form.get("categoryRevision"));
+        const previous = categoryRefs.find(entry => entry.revision === revision);
+        const next = (data as Catalog).categoryRefs.find(entry => entry.id === previous?.id && entry.name === name);
+        setCategoryChange({ previous: String(form.get("previous")), name, revision, next });
       }
       setCatalog(data);
       router.refresh();
@@ -254,6 +263,17 @@ export function Dashboard({ owner, initial }: { owner: string; initial: Catalog 
     setQuery("");
     setResetKey(value => value + 1);
     requestAnimationFrame(() => document.getElementById("seller-products")?.scrollIntoView({ block: "start" }));
+  }
+
+  function fromCategory(request?: CategoryRequest) {
+    if (busy) return;
+    if (!editing && request) {
+      clearError();
+      setMode("all");
+      setQuery("");
+      setCategoryRequest(request);
+    }
+    show("inventory");
   }
 
   const unsavedSections = { overview: false, inventory: productDirty, categories: categoryDirty, design: dirty, settings: infoBase.dirty };
@@ -404,14 +424,16 @@ export function Dashboard({ owner, initial }: { owner: string; initial: Catalog 
         <div className={styles.products} hidden={!listing}>
           {section === "inventory" && continuePublication && <button className={`secondary-button ${styles.nextStep}`}
             type="button" disabled={busy} onClick={requestPublication}>К публикации <Icon name="arrow" size={16} /></button>}
-          <Inventory items={items} categories={categories} categoryChange={categoryChange} published={published}
+          <Inventory items={items} categories={categories} categoryRefs={categoryRefs} categoryChange={categoryChange}
+            categoryRequest={categoryRequest} published={published}
             error={errorFor("save", "archive", "delete", "draft", "stock", "duplicate")}
             busy={busy} send={send} clearError={clearError} hero={section === "overview" ? hero : undefined}
             query={query} setQuery={setQuery} mode={mode} setMode={setMode} selection={selection}
             onEditing={setEditing} onProductDirty={setProductDirty} resetKey={resetKey} />
         </div>
         {visited.includes("categories") && <div hidden={section !== "categories"}>
-          <Categories active={section === "categories"} categories={categories} items={items} send={send} busy={busy} saving={pending === "category"}
+          <Categories active={section === "categories"} categories={categoryRefs} editingProduct={editing}
+            openProducts={fromCategory} items={items} send={send} busy={busy} saving={pending === "category"}
             error={errorFor("category")} clearError={clearError} setDirty={setCategoryDirty} />
         </div>}
         {visited.includes("design") && <div hidden={section !== "design"}>
