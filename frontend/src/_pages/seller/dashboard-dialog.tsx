@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Icon } from "@/shared/ui/icon";
+import { visibleNavigationTarget } from "./seller-navigation";
 import { modes, metrics, type Mode } from "./metrics";
 import styles from "./overview.module.css";
 
@@ -18,18 +19,40 @@ export function DashboardDialog({ panel, owner, close, busy, children }: {
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
+  const initialPanel = useRef(panel);
 
   useLayoutEffect(() => {
     const dialog = ref.current!;
+    const opener = document.activeElement;
     dialog.showModal();
-    return () => dialog.close();
+    return () => {
+      dialog.close();
+      requestAnimationFrame(() => {
+        if (document.activeElement !== document.body || document.querySelector("dialog[open]")) return;
+        // The tablet drawer closes before this dialog opens. Its physical
+        // opener is then the Menu button, which can disappear on rotation.
+        const action = document.querySelector(`[data-seller-navigation] [data-nav-target="${initialPanel.current}"]`);
+        const target = opener instanceof HTMLButtonElement && !opener.disabled && opener.getClientRects().length
+          ? opener : visibleNavigationTarget(opener) ?? visibleNavigationTarget(action) ??
+            visibleNavigationTarget(document.querySelector("[data-seller-navigation] [aria-current=page]"));
+        if (target?.getClientRects().length) target.focus();
+        else document.getElementById("seller-main")?.focus({ preventScroll: true });
+      });
+    };
   }, []);
 
   useEffect(() => {
-    closeButton.current?.focus();
+    ref.current?.scrollTo(0, 0);
+    closeButton.current?.focus({ preventScroll: true });
   }, [panel, busy]);
 
   return <dialog ref={ref} className={styles.dialog} aria-labelledby="dashboard-panel"
+    onClose={event => {
+      if (ref.current === event.currentTarget && !event.currentTarget.open) {
+        if (busy) event.currentTarget.showModal();
+        else close();
+      }
+    }}
     onCancel={event => { event.preventDefault(); if (!busy) close(); }}>
     <div className={styles.dialogTop}>
       <h2 id="dashboard-panel">{panel === "profile" ? owner : titles[panel]}</h2>

@@ -74,7 +74,7 @@ type ProductDetailProps = {
   busy: boolean;
   error?: string;
   edit: () => void;
-  zoom: () => void;
+  zoom: (trigger: HTMLButtonElement) => void;
   toggleDraft: () => void;
   duplicate: () => void;
   restore: () => void;
@@ -89,7 +89,8 @@ export function ProductDetailBody({ item, published, busy, error, edit, zoom, to
   return <>
     <div className={styles.detailPhotoWrap}>
       <ProductPhoto product={item} className={`${styles.photo} ${styles.detailPhoto}`} />
-      {item.image && <button className="icon-button" type="button" onClick={zoom} aria-label="Увеличить фото" title="Увеличить фото">
+      {item.image && <button className="icon-button" type="button" onClick={event => zoom(event.currentTarget)}
+        aria-label="Увеличить фото" title="Увеличить фото">
         <Icon name="zoom" size={18} />
       </button>}
     </div>

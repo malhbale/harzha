@@ -15,6 +15,9 @@ import { Categories } from "./categories";
 import { Inventory } from "./inventory";
 import type { CategoryChange, CategoryRef, CategoryRequest } from "./product-form";
 import { Settings } from "./settings";
+import { SellerNavigation } from "./seller-navigation";
+import { publicationBlocker } from "./publication";
+import { ShopVisibility } from "./shop-visibility";
 import { matches, metrics, type Mode } from "./metrics";
 import { DashboardDialog, WidgetForm, useWidgets, type Panel } from "./dashboard-dialog";
 import styles from "./overview.module.css";
@@ -36,13 +39,48 @@ type Action = "draft" | "stock" | "duplicate" | "publish" | "archive" | "delete"
 export type Send = (action: Action, form?: FormData, id?: string, on?: boolean) => Promise<boolean>;
 
 const sections = {
-  overview: { title: "Обзор", icon: "home" },
-  inventory: { title: "Товары", icon: "products" },
-  categories: { title: "Категории", icon: "category" },
-  design: { title: "Конструктор витрины", icon: "design" },
-  settings: { title: "Настройки", icon: "settings" },
+  overview: { title: "Обзор", group: "" },
+  inventory: { title: "Товары", group: "Каталог" },
+  categories: { title: "Категории", group: "Каталог" },
+  design: { title: "Конструктор витрины", group: "Витрина" },
+  settings: { title: "Настройки", group: "" },
 } as const;
-type Section = keyof typeof sections;
+export type Section = keyof typeof sections;
+
+function useNavigationLayout(owner: string) {
+  const shell = useRef<HTMLDivElement>(null);
+  const [collapsed, setCollapsed] = useState(false);
+  const key = "harzha:compact-menu:" + owner;
+  useEffect(() => {
+    try { setCollapsed(localStorage.getItem(key) === "1"); }
+    catch { /* The full menu also works without storage. */ }
+  }, [key]);
+
+  useLayoutEffect(() => {
+    const root = shell.current;
+    const navigation = root?.querySelector<HTMLElement>("[data-seller-navigation]");
+    const header = root?.querySelector<HTMLElement>("[data-seller-header]");
+    if (!root || !navigation || !header) return;
+    // At large text sizes the real tab bar can be taller than its default.
+    const measure = () => {
+      const height = getComputedStyle(navigation).position === "fixed" ? navigation.offsetHeight : 0;
+      root.style.setProperty("--nav-clearance", height + "px");
+      root.style.setProperty("--seller-header-height", header.offsetHeight + "px");
+    };
+    const observer = new ResizeObserver(measure);
+    observer.observe(navigation);
+    observer.observe(header);
+    measure();
+    return () => observer.disconnect();
+  }, []);
+
+  function toggle() {
+    setCollapsed(!collapsed);
+    try { localStorage.setItem(key, collapsed ? "0" : "1"); }
+    catch { /* Keep the choice for this tab. */ }
+  }
+  return { shell, collapsed, toggle };
+}
 
 function useLeaveConfirmation(changed: boolean) {
   useLayoutEffect(() => {
@@ -99,6 +137,7 @@ function useEditorBase<T>(saved: T, revision: string) {
 export function Dashboard({ owner, initial }: { owner: string; initial: Catalog }) {
   const [{ items, published, appearance, categories, categoryRefs, settings, revisions }, setCatalog] = useState(initial);
   const [section, setSection] = useState<Section>("overview");
+  const { shell, collapsed, toggle } = useNavigationLayout(owner);
   const [visited, setVisited] = useState<Section[]>([]);
   const [panel, setPanel] = useState<Panel>();
   const [editing, setEditing] = useState(false);
@@ -110,6 +149,7 @@ export function Dashboard({ owner, initial }: { owner: string; initial: Catalog 
   const [resetKey, setResetKey] = useState(0);
   const [widgets, setWidgets] = useWidgets(owner);
   const search = useRef<HTMLInputElement>(null);
+  const searchRequested = useRef(false);
   const [pending, setPending] = useState<Action>();
   const [failure, setFailure] = useState<{ action: Action; message: string }>();
   const [publication, setPublication] = useState("");
@@ -119,6 +159,7 @@ export function Dashboard({ owner, initial }: { owner: string; initial: Catalog 
   const [productDirty, setProductDirty] = useState(false);
   const [categoryDirty, setCategoryDirty] = useState(false);
   const dirty = designBase.dirty;
+  const unsavedSections = { overview: false, inventory: productDirty, categories: categoryDirty, design: dirty, settings: infoBase.dirty };
   const unsaved = dirty || productDirty || infoBase.dirty || categoryDirty;
   useLeaveConfirmation(unsaved);
   const running = useRef(false);
@@ -129,12 +170,20 @@ export function Dashboard({ owner, initial }: { owner: string; initial: Catalog 
   const alerts = items.filter(item => matches(item, "out"));
   const contacts = !!(settings.whatsappPhone || settings.telegramUsername);
   const listing = section === "overview" || section === "inventory";
+  const current = listing && editing ? "inventory" : section;
+  const location = sections[current];
   const busy = pending !== undefined;
   const path = "/" + owner;
+  const blocker = publicationBlocker({ published, activeCount: active.length, dirty: unsavedSections, editing });
 
   useEffect(() => {
     if (lastSection.current === section) return;
     lastSection.current = section;
+    if (searchRequested.current && search.current) {
+      searchRequested.current = false;
+      search.current.focus();
+      return;
+    }
     if (document.activeElement !== search.current && !document.querySelector("dialog[open]")) {
       workspace.current?.focus({ preventScroll: true });
     }
@@ -147,8 +196,8 @@ export function Dashboard({ owner, initial }: { owner: string; initial: Catalog 
           document.querySelector("dialog[open]") || !items.length || editing || busy) return;
       event.preventDefault();
       if (!listing) {
+        searchRequested.current = true;
         show("inventory");
-        requestAnimationFrame(() => search.current?.focus());
       } else search.current?.focus();
     }
     window.addEventListener("keydown", shortcut);
@@ -215,6 +264,7 @@ export function Dashboard({ owner, initial }: { owner: string; initial: Catalog 
   function show(next: Section) {
     setPanel(undefined);
     if (next === section) {
+      if (panel) requestAnimationFrame(() => workspace.current?.focus({ preventScroll: true }));
       window.scrollTo(0, 0);
       return;
     }
@@ -225,16 +275,9 @@ export function Dashboard({ owner, initial }: { owner: string; initial: Catalog 
   }
 
   async function publish() {
+    if (busy || blocker) return;
     setPublication("");
     setCopy(undefined);
-    if (!published && (dirty || infoBase.dirty)) {
-      setFailure({ action: "publish", message: "Сохраните или отмените изменения магазина перед публикацией." });
-      return;
-    }
-    if (!published && !active.length) {
-      setFailure({ action: "publish", message: "Добавьте хотя бы один товар, готовый к показу на витрине." });
-      return;
-    }
     if (await send("publish", undefined, "", !published)) {
       show("overview");
       setPublication(published ? "Витрина скрыта." : "Витрина опубликована.");
@@ -259,7 +302,6 @@ export function Dashboard({ owner, initial }: { owner: string; initial: Catalog 
   }
 
   const continuePublication = !published && active.length && !editing ? requestPublication : undefined;
-  const publicationAction = published ? "Скрыть витрину" : "Опубликовать витрину";
   const metricLabel = (key: Mode) => key === "live" && !published ? "Готовы" : metrics[key].title;
 
   function filter(key: Mode) {
@@ -280,8 +322,6 @@ export function Dashboard({ owner, initial }: { owner: string; initial: Catalog 
     show("inventory");
   }
 
-  const unsavedSections = { overview: false, inventory: productDirty, categories: categoryDirty, design: dirty, settings: infoBase.dirty };
-  const publishBlocker = !active.length ? "inventory" : dirty ? "design" : infoBase.dirty ? "settings" : null;
   const copyResult = copy?.manual ? <label className={styles.manual}>
     <span role="status">{copy.message}</span>
     <input className="control" aria-label="Адрес витрины" readOnly value={copy.manual}
@@ -294,9 +334,11 @@ export function Dashboard({ owner, initial }: { owner: string; initial: Catalog 
         <div>
           <h1 className={styles.heading} id="seller-overview" tabIndex={-1}>Обзор магазина</h1>
           <div className={styles.address}>
-            <span className={styles.status} data-live={published}>
+            <button type="button" className={styles.status} data-live={published} aria-haspopup="dialog"
+              onClick={requestPublication} disabled={busy}>
               {published ? "Витрина открыта" : "Витрина скрыта"}
-            </span>
+              <Icon name="down" size={16} />
+            </button>
             <button type="button" onClick={copyLink} title="Скопировать адрес" aria-label={`Скопировать адрес витрины ${path}`}>
               <span>{path}</span><Icon name="copy" size={16} />
             </button>
@@ -319,8 +361,8 @@ export function Dashboard({ owner, initial }: { owner: string; initial: Catalog 
           {addProduct}
         </div>
         <div className={styles.step}>
-          <span className={styles.stepIcon}><Icon name="design" /></span>
-          <div><h3>Оформление</h3><p>Выберите цвета и посмотрите витрину на телефоне.</p></div>
+          <span className={styles.stepIcon}><Icon name="brush" /></span>
+          <div><h3>Оформление</h3><p>Выберите цвета и вид карточек, добавьте объявление или обложку.</p></div>
           <button className="secondary-button" type="button" onClick={() => show("design")}>Оформить витрину</button>
         </div>
         <div className={styles.step}>
@@ -350,76 +392,66 @@ export function Dashboard({ owner, initial }: { owner: string; initial: Catalog 
           <p>Сейчас покупатели могут только скопировать заказ.</p>
           <button type="button" className="secondary-button" onClick={() => show("settings")}>Добавить контакты</button>
         </div>}
-        <div className={styles.stats}>
-          {widgets.map(key => <button key={key} type="button" className={styles.stat} disabled={busy}
-            onClick={() => filter(key)}>
-            <strong>{items.filter(item => matches(item, key)).length}</strong>
-            <span>{metricLabel(key)}</span>
-            <Icon name="arrow" size={16} />
-          </button>)}
+        <div className={styles.statsRow}>
+          <div className={styles.stats}>
+            {widgets.map(key => <button key={key} type="button" className={styles.stat} disabled={busy}
+              onClick={() => filter(key)}>
+              <strong>{items.filter(item => matches(item, key)).length}</strong>
+              <span>{metricLabel(key)}</span>
+              <Icon name="arrow" size={16} />
+            </button>)}
+          </div>
+          <button type="button" className={`icon-button ${styles.configure}`} aria-label="Виджеты обзора"
+            title="Настроить виджеты" disabled={busy} onClick={() => setPanel("widgets")}>
+            <Icon name="settings" size={19} />
+          </button>
         </div>
       </>}
     </section>;
   }
 
-  return <div className={styles.dashboard}>
-    <header className={styles.top}>
-      <div className={styles.topInner}>
-        <button type="button" className={styles.brand} aria-label="Harzha, обзор"
-          disabled={busy || editing} onClick={() => show("overview")}><HarzhaLogo /></button>
-        {listing && !editing && items.length > 0 && <label className={`control ${styles.search}`}>
-          <Icon name="search" size={20} />
-          <input ref={search} type="search" value={query} disabled={busy} maxLength={100}
-            placeholder="Найти товар или артикул" aria-label="Поиск по товарам"
-            onChange={event => setQuery(event.target.value)} />
-          <kbd>⌘ K</kbd>
-        </label>}
-        <div className={styles.tools}>
-          {section !== "overview" && !editing && (published ?
-            <a className={`secondary-button ${styles.open}`} href={path} target="_blank" rel="noopener">
-              Открыть витрину <Icon name="external" size={18} />
-            </a> : active.length > 0 && <button type="button" className={`primary-button ${styles.open}`}
-              disabled={busy} onClick={requestPublication}>Опубликовать витрину</button>)}
-          <ThemeToggle />
-          <button type="button" className={`icon-button ${styles.alert}`} data-badge={!!alerts.length}
-            aria-label="Уведомления" title="Уведомления" disabled={busy} onClick={() => setPanel("alerts")}>
-            <Icon name="bell" size={20} />
-          </button>
-          <button type="button" className={styles.account} aria-label={`Профиль магазина @${owner}`} aria-haspopup="dialog"
-            title="Профиль магазина" disabled={busy} onClick={() => setPanel("profile")}>
-            <span className={styles.avatar} aria-hidden="true">
-              {appearance.logo ? <ShopLogo name={owner} src={appearance.logo} /> : <Icon name="shop" size={20} />}
-            </span>
-            <span>@{owner}</span>
-            <Icon name="down" size={16} />
-          </button>
+  return <div ref={shell} className={styles.dashboard}>
+    <div className={styles.layout} data-collapsed={collapsed} data-section={current} data-editing={listing && editing}>
+      <a className={styles.skip} href="#seller-main">К содержимому</a>
+      <header className={styles.top} data-seller-header>
+        <div className={styles.topInner}>
+          <button type="button" className={styles.brand} aria-label="Harzha, обзор" data-nav-target="overview"
+            disabled={busy || editing} onClick={() => show("overview")}><HarzhaLogo /></button>
+          <div className={styles.location}>
+            {location.group && <><span>{location.group}</span><Icon name="down" size={16} /></>}
+            <span>{location.title}</span>
+            {listing && editing && <><Icon name="down" size={16} /><span>Редактор</span></>}
+          </div>
+          <div className={styles.tools}>
+            <ThemeToggle />
+            {section !== "overview" && !editing && (published ?
+              <a className={`secondary-button ${styles.open}`} href={path} target="_blank" rel="noopener">
+                Открыть витрину <Icon name="external" size={18} />
+              </a> : active.length > 0 && <button type="button" className={`primary-button ${styles.open}`}
+                disabled={busy} onClick={requestPublication}>Опубликовать витрину</button>)}
+            <button type="button" className={`icon-button ${styles.alert}`} data-badge={!!alerts.length} data-nav-target="alerts"
+              aria-label="Уведомления" title="Уведомления" disabled={busy} onClick={() => setPanel("alerts")}>
+              <Icon name="bell" size={20} />
+            </button>
+            <button type="button" className={styles.account} data-nav-target="profile"
+              aria-label={`Профиль магазина @${owner}`} aria-haspopup="dialog"
+              title="Профиль магазина" disabled={busy} onClick={() => setPanel("profile")}>
+              <span className={styles.avatar} aria-hidden="true">
+                {appearance.logo ? <ShopLogo name={owner} src={appearance.logo} /> : <Icon name="shop" size={20} />}
+              </span>
+              <span>@{owner}</span>
+            </button>
+          </div>
         </div>
-      </div>
-    </header>
-    <div className={styles.layout}>
-      <nav className={styles.rail} aria-label="Разделы кабинета">
-        {(Object.keys(sections) as Section[]).map(key => {
-          const item = sections[key];
-          const selected = listing && editing ? key === "inventory" : section === key;
-          return <button key={key} type="button" aria-current={selected ? "page" : undefined}
-            aria-label={key === "design" ? `Дизайн — ${item.title}` : item.title}
-            aria-describedby={unsavedSections[key] ? `changed-${key}` : undefined}
-            disabled={busy || (editing && key === "overview")} onClick={() => show(key)}>
-            <Icon name={item.icon} size={20} />
-            <span>{key === "design" ? "Дизайн" : item.title}</span>
-            {unsavedSections[key] && <span className={styles.unsaved}>
-              <span id={`changed-${key}`} className="sr-only">Есть несохранённые изменения</span>
-            </span>}
-          </button>;
-        })}
-        <button type="button" disabled={busy} className={styles.config} aria-label="Виджеты обзора" onClick={() => setPanel("widgets")}>
-          <Icon name="gear" size={20} />Виджеты
-        </button>
-        <button type="button" disabled={busy} className={styles.help} aria-label="Подсказки" onClick={() => setPanel("help")}>
-          <Icon name="help" size={20} />Подсказки
-        </button>
-      </nav>
-      <main className={styles.workspace} ref={workspace} tabIndex={-1} aria-label={sections[section].title}>
+      </header>
+      <SellerNavigation section={current} unsaved={unsavedSections} busy={busy} editing={editing}
+        count={items.length} alerts={alerts.length} owner={owner} logo={appearance.logo}
+        collapsed={collapsed} toggle={toggle} show={show} open={next => {
+          if (next === "publish") requestPublication();
+          else setPanel(next);
+        }} />
+      <main id="seller-main" className={styles.workspace} ref={workspace} tabIndex={-1}
+        aria-label={listing && editing ? "Редактор товара" : location.title}>
         {!panel && <>
           <Feedback error={errorFor("publish")} success={publication} />
           {copyResult}
@@ -432,7 +464,7 @@ export function Dashboard({ owner, initial }: { owner: string; initial: Catalog 
             categoryRequest={categoryRequest} published={published}
             error={errorFor("save", "archive", "delete", "draft", "stock", "duplicate")}
             busy={busy} send={send} clearError={clearError} hero={section === "overview" ? hero : undefined}
-            query={query} setQuery={setQuery} mode={mode} setMode={setMode} selection={selection}
+            searchRef={search} query={query} setQuery={setQuery} mode={mode} setMode={setMode} selection={selection}
             onEditing={setEditing} onProductDirty={setProductDirty} resetKey={resetKey} />
         </div>
         {visited.includes("categories") && <div hidden={section !== "categories"}>
@@ -457,9 +489,9 @@ export function Dashboard({ owner, initial }: { owner: string; initial: Catalog 
         <p>Instagram · @{owner}</p>
         <a href="/">Главная Harzha</a>
         <button onClick={() => show("settings")}><Icon name="settings" />Настройки магазина</button>
-        <button onClick={() => show("design")}><Icon name="design" />Конструктор витрины</button>
+        <button onClick={() => show("design")}><Icon name="brush" />Конструктор витрины</button>
         {published && <a href={path} target="_blank" rel="noopener">Открыть витрину <Icon name="external" size={18} /></a>}
-        <button disabled={editing} onClick={requestPublication}><Icon name="shop" />{publicationAction}</button>
+        <button onClick={requestPublication}><Icon name="eye" />Видимость витрины</button>
         <button onClick={copyLink}><Icon name="copy" />Скопировать адрес</button>
         {copyResult}
         <button onClick={() => setPanel("widgets")}><Icon name="gear" />Виджеты обзора</button>
@@ -468,28 +500,10 @@ export function Dashboard({ owner, initial }: { owner: string; initial: Catalog 
           if (unsaved && !window.confirm("Выйти из кабинета? Несохранённые изменения пропадут.")) event.preventDefault();
         }}><button type="submit" aria-label="Выйти из кабинета"><Icon name="logout" />Выйти из кабинета</button></form>
       </>}
-      {panel === "publish" && <>
-        {published ? <p>Покупатели перестанут видеть витрину и её товары. Данные и фотографии сохранятся.</p> :
-          publishBlocker ? <p>{publishBlocker === "inventory" ? "Добавьте хотя бы один товар и включите «Показывать на витрине»."
-            : publishBlocker === "design" ? "Сохраните или отмените изменения в конструкторе перед публикацией."
-            : "Сохраните или отмените изменения в настройках перед публикацией."}</p> :
-          <>
-            <p>Витрина откроется по адресу <b>{path}</b>.</p>
-            <p>Товаров к публикации — {active.length}. Черновики и архив останутся скрытыми.</p>
-            {contacts ? <p>Заказы через {[settings.whatsappPhone && "WhatsApp", settings.telegramUsername && "Telegram"].filter(Boolean).join(" и ")}.</p> :
-              <>
-                <p>Без контактов покупатель сможет только скопировать заказ. Добавьте WhatsApp или Telegram для связи.</p>
-                <button type="button" onClick={() => show("settings")}>Добавить контакты</button>
-              </>}
-          </>}
-        <Feedback error={errorFor("publish")} />
-        {!published && publishBlocker
-          ? <button className={styles.confirm} onClick={() => show(publishBlocker)}>{publishBlocker === "design" ?
-            "Открыть конструктор" : publishBlocker === "settings" ? "Открыть настройки" : "Перейти к товарам"}</button>
-          : <button className={styles.confirm} aria-disabled={busy} aria-busy={busy} onClick={publish}>
-            {busy ? "Сохраняем…" : publicationAction}
-          </button>}
-      </>}
+      {panel === "publish" && <ShopVisibility published={published} path={path} activeCount={active.length}
+        total={items.length} draftCount={items.filter(item => matches(item, "draft")).length}
+        settings={settings} blocker={blocker} show={show} publish={publish}
+        busy={busy} error={errorFor("publish")} copyLink={copyLink} copyResult={copyResult} />}
       {panel === "alerts" && <>
         {!alerts.length && <p>Все доступные товары отмечены в наличии. Здесь появятся товары, которые закончились.</p>}
         {editing && !!alerts.length && <p>Завершите редактирование, чтобы перейти к другому товару.</p>}
@@ -501,9 +515,11 @@ export function Dashboard({ owner, initial }: { owner: string; initial: Catalog 
         }}><Icon name="alert" />{item.title} · нет в наличии</button>)}
       </>}
       {panel === "help" && <>
-        <p>Добавьте фото, название, цену и категорию. Для разных цен или наличия у одного товара настройте варианты.</p>
-        <p>Включите «Показывать на витрине». В «Дизайне» проверьте магазин перед публикацией. Добавьте контакты для заказов в настройках.</p>
-        <p>В обзоре нажмите на показатель, чтобы отфильтровать товары. Архив находится в разделе «Товары».</p>
+        <p>Для новой категории достаточно названия. Цену, фото и варианты добавьте в карточке товара.</p>
+        <p>Характеристики описывают товар. Если нужен выбор, добавьте только те сочетания, которые у него бывают, например вес и помол кофе.</p>
+        <p>Включите «Показывать на витрине» для готовых товаров. Затем проверьте оформление, контакты и видимость магазина.</p>
+        <button type="button" onClick={requestPublication}><Icon name="eye" />Видимость витрины</button>
+        <button type="button" onClick={() => setPanel("widgets")}><Icon name="gear" />Виджеты обзора</button>
       </>}
       {panel === "widgets" && <WidgetForm chosen={widgets} label={metricLabel} apply={next => {
         setWidgets(next);

@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { useLayoutEffect, useRef } from "react";
 import { Icon } from "@/shared/ui/icon";
 import { categoryStatus, type CategoryDraft, type CategoryRef } from "./product-form";
 import styles from "./inventory.module.css";
@@ -13,12 +13,19 @@ type Props = {
 export function ProductCategory({ draft, categories, checked, onChange }: Props) {
   const field = useRef<HTMLDivElement>(null);
   const { create, custom, selected } = draft;
+  const focusOnSwitch = useRef(false);
   const { error, duplicate } = categoryStatus(draft, categories, checked);
   const describedBy = error ? "product-category-error" : create ? "product-category-note" : undefined;
   const selectedName = !create && !error ? selected?.name ?? "" : "";
+  useLayoutEffect(() => {
+    if (!focusOnSwitch.current) return;
+    focusOnSwitch.current = false;
+    field.current?.querySelector<HTMLElement>("input, select")?.focus();
+  }, [create]);
+
   function switchMode(next: CategoryDraft) {
+    focusOnSwitch.current = true;
     onChange(next);
-    requestAnimationFrame(() => field.current?.querySelector<HTMLElement>("input, select")?.focus());
   }
 
   return <div ref={field} className={styles.field}>
