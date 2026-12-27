@@ -72,6 +72,14 @@ export const showcaseProducts: Product[] = [
     variants: [{ id: "book-north", inStock: true }],
   },
   {
+    id: "cup", sku: "K-09", title: "Кружка «Солнце»", category: "Дом",
+    description: "Кремовая глазурь внутри и широкая ручка. Можно мыть в посудомоечной машине.",
+    image: "/demo/ceramic.webp", tone: "#eedfce", priceKopecks: 125000,
+    attributes: [{ name: "Объём", value: "350", unit: "мл" }, { name: "Материал", value: "Керамика" }],
+    options: [],
+    variants: [{ id: "cup-sun", inStock: true }],
+  },
+  {
     id: "laptop", sku: "V-14", title: "Ноутбук Vector 14", category: "Техника",
     description: "Лёгкий корпус из алюминия и матовый экран с диагональю 14 дюймов.",
     image: "/demo/laptop.webp", tone: "#c5dff5", priceKopecks: 6990000,
@@ -85,14 +93,6 @@ export const showcaseProducts: Product[] = [
       { id: "vector-16-1024", valueIds: ["16", "1024"], priceKopecks: 7590000, inStock: true },
       { id: "vector-32-1024", valueIds: ["32", "1024"], priceKopecks: 8990000, inStock: true },
     ],
-  },
-  {
-    id: "cup", sku: "K-09", title: "Кружка «Солнце»", category: "Дом",
-    description: "Кремовая глазурь внутри и широкая ручка. Можно мыть в посудомоечной машине.",
-    image: "/demo/ceramic.webp", tone: "#eedfce", priceKopecks: 125000,
-    attributes: [{ name: "Объём", value: "350", unit: "мл" }, { name: "Материал", value: "Керамика" }],
-    options: [],
-    variants: [{ id: "cup-sun", inStock: true }],
   },
   ...demoProducts.map(item => ({ ...item, category: "Одежда" })),
 ];

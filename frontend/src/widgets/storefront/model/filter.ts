@@ -5,6 +5,11 @@ import {
 import { matchesField, matchesSku, matchesText, productSearchTerms } from "../../../shared/model/product-search.ts";
 
 export type CatalogSelection = Readonly<Record<string, string>>;
+export type CatalogOrder = "default" | "asc" | "desc" | "title";
+export type CatalogPreferences = { order: CatalogOrder; availableOnly: boolean };
+
+export const defaultPreferences: CatalogPreferences = { order: "default", availableOnly: false };
+const titleCollator = new Intl.Collator("ru", { sensitivity: "base" });
 
 interface FacetValue {
   key: string;
@@ -60,12 +65,26 @@ export function matchingVariant(product: Product, query: string, filters: Catalo
   return match ?? (!selection.length && !legacySize && !variantTerms.length ? product.variants[0] : undefined);
 }
 
-export function catalogMatches(products: Product[], category: string | null, query: string, filters: CatalogSelection | string) {
-  return products.flatMap(product => {
+export function catalogMatches(
+  products: Product[], category: string | null, query: string, filters: CatalogSelection | string,
+  preferences: CatalogPreferences = defaultPreferences,
+) {
+  const { order, availableOnly } = preferences;
+  const matches = products.flatMap(product => {
     if (category !== null && product.category !== category) return [];
     const variant = matchingVariant(product, query, filters);
-    return variant ? [{ product, variant }] : [];
+    if (!variant || (availableOnly && !variant.inStock)) return [];
+    // Match the catalogue price of a sold-out product, including variant-specific prices.
+    const displayedVariant = variant.inStock ? variant : product.variants.reduce((cheapest, candidate) =>
+      variantPrice(product, candidate) < variantPrice(product, cheapest) ? candidate : cheapest,
+    variant);
+    return [{ product, variant: displayedVariant }];
   });
+  if (order === "default") return matches;
+  if (order === "title") return matches.sort((a, b) => titleCollator.compare(a.product.title, b.product.title));
+
+  const direction = order === "asc" ? 1 : -1;
+  return matches.sort((a, b) => direction * (variantPrice(a.product, a.variant) - variantPrice(b.product, b.variant)));
 }
 
 export function filterProducts(products: Product[], category: string, query: string, size: string) {

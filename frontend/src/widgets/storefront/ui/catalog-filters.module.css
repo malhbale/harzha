@@ -1,9 +1,55 @@
-.trigger.trigger { white-space: nowrap; padding-inline: 12px; }
+.trigger.trigger {
+  position: relative;
+  align-self: center;
+  justify-self: end;
+  min-block-size: 44px;
+  padding: 0 12px;
+  border-color: var(--border);
+  white-space: nowrap;
+}
 .trigger svg, .group summary svg, .values svg, .applied svg { flex: none; }
+.count {
+  display: grid;
+  place-items: center;
+  min-inline-size: 1rem;
+  min-block-size: 16px;
+  padding-inline: .1875rem;
+  border-radius: 999px;
+  color: var(--on-accent);
+  background: var(--accent-fill);
+  font-size: .75rem;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+@container shop (width < 40rem) {
+  .trigger.trigger { inline-size: 44px; padding: 0; }
+  .triggerLabel { display: none; }
+  .trigger[data-active=true] svg { position: absolute; inset-inline-start: 5px; inset-block-end: 1px; }
+  .count { position: absolute; inset-block-start: 1px; inset-inline-end: 1px; }
+}
 .choices { display: grid; min-width: 0; gap: 0; }
 .group { padding: 10px 0; border-bottom: 1px solid var(--line); }
 .group:first-child { padding-top: 0; }
-.group h3, .group summary { font-size: .9375rem; font-weight: 750; line-height: 1.4; }
+.group h3, .group summary, .order legend { font-size: .9375rem; font-weight: 750; line-height: 1.4; }
+.order { min-inline-size: 0; }
+.orderOptions { display: grid; gap: 4px 8px; margin-block-start: 8px; }
+.preference {
+  display: flex;
+  align-items: center;
+  min-block-size: 44px;
+  gap: 10px;
+  padding: 6px 8px;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  font-size: .9375rem;
+  font-weight: 650;
+  scroll-margin-block-end: 112px;
+}
+.preference:has(input:checked) { color: var(--accent-text); background: var(--accent-soft); }
+.preference input { flex: none; inline-size: 1.125rem; block-size: 1.125rem; accent-color: var(--accent-fill); }
+@media (width >= 33rem) {
+  .orderOptions { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 .group summary {
   display: flex;
   align-items: center;
@@ -20,6 +66,8 @@
 .values, .applied { display: flex; flex-wrap: wrap; gap: 7px; }
 .values { padding-top: 8px; }
 .values button, .applied button { max-width: 100%; min-width: 0; }
+.values .value[aria-pressed=false] { border-color: var(--border); }
+.value span, .applied span { min-width: 0; overflow-wrap: anywhere; }
 .applied button, .trigger[data-active=true] {
   text-align: left;
   color: var(--accent-text);
