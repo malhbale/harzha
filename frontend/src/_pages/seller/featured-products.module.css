@@ -1,0 +1,108 @@
+.content, .options {
+  display: grid;
+  min-width: 0;
+  gap: 8px;
+}
+
+.muted, .error {
+  font-size: .875rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.muted { color: var(--muted); }
+.error, .unavailable { color: var(--error); }
+.error { font-weight: 700; }
+.unavailable { overflow-wrap: anywhere; }
+.status { scroll-margin-block: 78px calc(var(--nav-clearance, 0px) + 128px); }
+
+.list {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--canvas);
+}
+
+.list > li + li { border-top: 1px solid var(--line); }
+
+.pinned {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  min-width: 0;
+  padding: 8px;
+}
+
+.item {
+  display: grid;
+  grid-template-columns: auto 44px minmax(0, 1fr);
+  flex: 1 1 11rem;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+}
+
+.position { color: var(--muted); font-size: .875rem; font-variant-numeric: tabular-nums; }
+.photo { display: block; width: 44px; height: 44px; border-radius: var(--radius-sm); }
+.placeholder { display: grid; place-items: center; color: var(--muted); background: var(--inset); }
+
+.productName {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.productName strong { font-weight: 750; }
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  min-width: 0;
+  max-width: 100%;
+  margin-inline-start: auto;
+}
+
+.up { display: inline-flex; transform: rotate(180deg); }
+
+.picker { min-width: 0; }
+.picker > summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: fit-content;
+  max-width: 100%;
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  color: var(--text);
+  font-size: .9375rem;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+  list-style: none;
+}
+
+.picker > summary::-webkit-details-marker { display: none; }
+.picker > summary svg { flex: none; }
+.picker[open] > summary svg:last-child { transform: rotate(180deg); }
+.picker > summary:hover { background: var(--inset); }
+.options { padding-block-start: 8px; }
+.options label { font-size: .875rem; font-weight: 700; }
+
+.result {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 8px;
+  padding: 6px 8px;
+}
+
+.more { justify-self: start; max-width: 100%; border-color: var(--border); }

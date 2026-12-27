@@ -2,6 +2,7 @@
 
 import { useCallback, useId, useLayoutEffect, useRef } from "react";
 import { Icon } from "@/shared/ui/icon";
+import type { StorePresentation } from "@/shared/model/appearance";
 import { productPriceLabel, variantLabel } from "@/shared/model/product";
 import { ProductPhoto } from "./product-photo";
 import type { Product, ProductVariant } from "../model/types";
@@ -20,10 +21,11 @@ interface Props {
   onQuantity?: (delta: 1 | -1) => void;
   maximum?: number;
   fullCart?: { limit: number; open: () => void };
+  presentation?: StorePresentation;
 }
 
 export function ProductCard({
-  product, matched, saved, onSave, onOpen, onQuickAdd, cartReady, single, quantity = 0, onQuantity, maximum, fullCart,
+  product, matched, saved, onSave, onOpen, onQuickAdd, cartReady, single, quantity = 0, onQuantity, maximum, fullCart, presentation,
 }: Props) {
   const available = product.variants.some(item => item.inStock);
   const choices = matched && variantLabel(product, matched, " · ");
@@ -33,9 +35,9 @@ export function ProductCard({
   const atMaximum = maximum !== undefined && quantity >= maximum;
   const hasChoices = product.options ? product.options.length > 0 : product.variants.length > 1;
   const actionLabel = hasChoices ? "Выбрать вариант" : "Открыть товар";
-  const sizesHint = single
-    ? "(max-width: 420px) 92vw, 384px"
-    : "(max-width: 311px) 92vw, (max-width: 639px) 46vw, (max-width: 959px) 31vw, 300px";
+  const sizesHint = presentation?.layout === "list" ? "(max-width: 470px) 34vw, 160px"
+    : single ? "(max-width: 420px) 92vw, 384px"
+      : "(max-width: 311px) 92vw, (max-width: 639px) 46vw, (max-width: 959px) 31vw, 300px";
   const limitId = useId();
   const cartLimitId = useId();
   const cartIsFull = Boolean(fullCart);
@@ -65,16 +67,19 @@ export function ProductCard({
     target?.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
   }
 
-  return <article className={s.product}>
+  return <article className={s.product} data-layout={presentation?.layout} data-ratio={presentation?.ratio}
+    data-fit={presentation?.fit} data-corners={presentation?.corners}>
     <ProductPhoto product={product} decorative
-      className={product.image?.startsWith("/demo/") ? `${s.picture} ${s.showcase}` : s.picture}
+      className={!presentation && product.image?.startsWith("/demo/") ? `${s.picture} ${s.showcase}` : s.picture}
       sizes={sizesHint} />
     <div className={s.details}>
-      <h3><button type="button" className={s.open} aria-label={`Подробнее: ${product.title}`} onClick={onOpen}>{product.title}</button></h3>
-      <button type="button" className={s.save} aria-label={`В избранное: ${product.title}`}
-        aria-pressed={saved} onClick={onSave}><Icon name="heart" size={20} filled={saved} /></button>
-      {choices && <p className={s.variants}>{choices}</p>}
-      <strong className={s.price}>{productPriceLabel(product, matched ? [matched] : undefined)}</strong>
+      <div className={s.summary}>
+        <h3><button type="button" className={s.open} aria-label={`Подробнее: ${product.title}`} onClick={onOpen}>{product.title}</button></h3>
+        <button type="button" className={s.save} aria-label={`В избранное: ${product.title}`}
+          aria-pressed={saved} onClick={onSave}><Icon name="heart" size={20} filled={saved} /></button>
+        {choices && <p className={s.variants}>{choices}</p>}
+        <strong className={s.price}>{productPriceLabel(product, matched ? [matched] : undefined)}</strong>
+      </div>
       <div className={s.purchase} ref={purchase}>
         {!available ? <span className={s.unavailable}>Нет в наличии</span> : showQuantity
           ? <div className={s.quantity} role="group" aria-label={`Количество: ${product.title}`}>

@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
-import type { Appearance, ShopSettings } from "@/shared/model/appearance";
+import { defaultPresentation, presentationPatch, type Appearance, type ShopSettings, type StorePresentation } from "../../shared/model/appearance.ts";
 import { parsePrice } from "../../shared/lib/money.ts";
 import { productData, staleProduct } from "./product-input.ts";
 import type { Product } from "@/shared/model/product";
@@ -23,13 +23,16 @@ function revision(row: Record<string, unknown>) {
 export const staleShop = "Данные магазина изменились. Проверьте обновления перед сохранением.";
 export const stalePublication = "Состав витрины изменился. Проверьте товары, оформление и контакты перед публикацией.";
 export const staleCategory = "Категория изменилась. Проверьте обновления перед сохранением.";
+export const staleFeatured = "Список товаров для закрепления изменился. Проверьте товары и сохраните оформление ещё раз.";
 
 function shopRevision(owner: string, section: string, fields: unknown[]) {
   return createHash("sha256").update(JSON.stringify([owner, section, ...fields])).digest("base64url");
 }
 
-function designRevision(owner: string, style: Appearance) {
-  return shopRevision(owner, "appearance", [style.background, style.accent, style.headline, style.cover, style.logo]);
+function designRevision(owner: string, style: Appearance, version: string | null) {
+  const fields: unknown[] = [style.background, style.accent, style.headline, style.cover, style.logo];
+  if (version || style.presentation) fields.push(version, style.presentation);
+  return shopRevision(owner, "appearance", fields);
 }
 
 function infoRevision(owner: string, info: ShopSettings) {
@@ -42,6 +45,12 @@ type ImageChanges = Partial<Record<"cover" | "logo", Uint8Array | null>>;
 const visible = "archived=0 AND draft=0";
 const hex = /^#[0-9a-f]{6}$/i;
 const photoUrl = (id: string) => "/api/catalog/" + id;
+
+function readPresentation(json: unknown): StorePresentation | undefined {
+  if (typeof json !== "string") return;
+  const presentation = presentationPatch(JSON.parse(json));
+  if (presentation) return { ...defaultPresentation, ...presentation, featured: presentation.featured ?? [] };
+}
 
 function validCategory(name: string) {
   return !!name && name.length <= 48 && name.toLowerCase() !== "все";
@@ -91,7 +100,8 @@ export function catalog(db: DatabaseSync) {
       CREATE TABLE IF NOT EXISTS published_shops(owner TEXT PRIMARY KEY REFERENCES sellers(name) ON DELETE CASCADE);
       CREATE TABLE IF NOT EXISTS shop_appearance(
         owner TEXT PRIMARY KEY REFERENCES sellers(name) ON DELETE CASCADE,
-        background TEXT NOT NULL, headline TEXT, accent TEXT
+        background TEXT NOT NULL, headline TEXT, accent TEXT,
+        presentation TEXT CHECK(presentation IS NULL OR json_valid(presentation)), appearance_revision TEXT
       );
       CREATE TABLE IF NOT EXISTS shop_images(
         owner TEXT NOT NULL REFERENCES shop_appearance(owner) ON DELETE CASCADE,
@@ -119,6 +129,10 @@ export function catalog(db: DatabaseSync) {
     const appearanceColumns = new Set(db.prepare("PRAGMA table_info(shop_appearance)").all().map(row => row.name));
     if (!appearanceColumns.has("headline")) db.exec("ALTER TABLE shop_appearance ADD COLUMN headline TEXT");
     if (!appearanceColumns.has("accent")) db.exec("ALTER TABLE shop_appearance ADD COLUMN accent TEXT");
+    if (!appearanceColumns.has("presentation")) {
+      db.exec("ALTER TABLE shop_appearance ADD COLUMN presentation TEXT CHECK(presentation IS NULL OR json_valid(presentation))");
+    }
+    if (!appearanceColumns.has("appearance_revision")) db.exec("ALTER TABLE shop_appearance ADD COLUMN appearance_revision TEXT");
     if (!db.prepare("PRAGMA table_info(listings)").all().some(column => column.name === "draft")) {
       db.exec("ALTER TABLE listings ADD COLUMN draft INTEGER NOT NULL DEFAULT 0");
     }
@@ -137,32 +151,74 @@ export function catalog(db: DatabaseSync) {
     if (!hasVisibleListings(owner)) db.prepare("DELETE FROM published_shops WHERE owner=?").run(owner);
   }
 
-  function appearance(owner: string): Appearance {
-    const rows = db.prepare(`SELECT background,headline,accent,slot,photoId FROM shop_appearance
+  function readAppearance(owner: string) {
+    const rows = db.prepare(`SELECT background,headline,accent,presentation,appearance_revision,slot,photoId FROM shop_appearance
       LEFT JOIN shop_images USING(owner) WHERE owner=?`).all(owner);
-    const result: Appearance = { background: String(rows[0]?.background ?? "#191b18") };
-    const accent = rows[0]?.accent;
-    if (accent === "coral" || accent === "olive") result.accent = accent;
-    if (typeof rows[0]?.headline === "string") result.headline = rows[0].headline;
+    const first = rows[0];
+    const style: Appearance = { background: String(first?.background ?? "#191b18") };
+    const accent = first?.accent;
+    if (accent === "coral" || accent === "olive") style.accent = accent;
+    if (typeof first?.headline === "string") style.headline = first.headline;
+    const presentation = readPresentation(first?.presentation);
+    if (presentation) style.presentation = presentation;
     for (const { slot, photoId } of rows) {
-      if ((slot === "cover" || slot === "logo") && typeof photoId === "string") result[slot] = photoUrl(photoId);
+      if ((slot === "cover" || slot === "logo") && typeof photoId === "string") style[slot] = photoUrl(photoId);
     }
-    return result;
+    const version = typeof first?.appearance_revision === "string" ? first.appearance_revision : null;
+    return { style, version };
+  }
+
+  function appearance(owner: string) {
+    return readAppearance(owner).style;
+  }
+
+  function unpin(owner: string, id: string) {
+    const row = db.prepare("SELECT presentation FROM shop_appearance WHERE owner=?").get(owner);
+    const presentation = readPresentation(row?.presentation);
+    if (!presentation?.featured.includes(id)) return;
+    presentation.featured = presentation.featured.filter(featuredId => featuredId !== id);
+    db.prepare("UPDATE shop_appearance SET presentation=?,appearance_revision=? WHERE owner=?")
+      .run(JSON.stringify(presentation), randomUUID(), owner);
+  }
+
+  function hideListing(owner: string, id: string) {
+    unpin(owner, id);
+    hideEmptyShop(owner);
   }
 
   function saveAppearance(
     owner: string, background: string, images: ImageChanges, headline?: string, accent?: string, expected?: string,
+    patch?: Partial<StorePresentation>,
   ) {
     if (headline !== undefined && headline.length > 40) return "Заголовок обложки не должен превышать 40 символов.";
     if (!hex.test(background)) return "Укажите цвет фона в формате #RRGGBB.";
     if (accent !== undefined && accent !== "coral" && accent !== "olive") return "Выберите акцент витрины.";
+    const requested = patch === undefined ? undefined : presentationPatch(patch);
+    if (patch !== undefined && (!requested || requested.featured?.some(id => typeof id !== "string"))) {
+      return "Проверьте параметры оформления витрины.";
+    }
 
     return transaction(() => {
-      if (expected !== undefined && expected !== designRevision(owner, appearance(owner))) return staleShop;
-      db.prepare(`INSERT INTO shop_appearance(owner,background,headline,accent) VALUES(?,?,?,?)
+      if (requested?.featured?.length) {
+        const find = db.prepare(`SELECT 1 FROM listings WHERE owner=? AND id=? AND ${visible}`);
+        if (requested.featured.some(id => !find.get(owner, id))) return staleFeatured;
+      }
+      const { style, version } = readAppearance(owner);
+      if (expected !== undefined && expected !== designRevision(owner, style, version)) return staleShop;
+      const nextPresentation = requested && Object.keys(requested).length
+        ? { ...defaultPresentation, ...style.presentation, ...requested } : style.presentation;
+      const json = nextPresentation ? JSON.stringify(nextPresentation) : null;
+      const text = headline?.trim();
+      const imageChanged = (["cover", "logo"] as const).some(slot =>
+        images[slot] != null || (images[slot] === null && style[slot] !== undefined));
+      const changed = background !== style.background || (text !== undefined && text !== style.headline) ||
+        (accent !== undefined && accent !== style.accent) || imageChanged || json !== (style.presentation ? JSON.stringify(style.presentation) : null);
+      db.prepare(`INSERT INTO shop_appearance(owner,background,headline,accent,presentation,appearance_revision) VALUES(?,?,?,?,?,?)
         ON CONFLICT(owner) DO UPDATE SET background=excluded.background,
           headline=coalesce(excluded.headline,shop_appearance.headline),
-          accent=coalesce(excluded.accent,shop_appearance.accent)`).run(owner, background, headline?.trim() ?? null, accent ?? null);
+          accent=coalesce(excluded.accent,shop_appearance.accent),
+          presentation=excluded.presentation, appearance_revision=excluded.appearance_revision`)
+        .run(owner, background, text ?? null, accent ?? null, json, changed ? randomUUID() : version);
       for (const slot of ["cover", "logo"] as const) {
         const image = images[slot];
         if (image === undefined) continue;
@@ -288,7 +344,7 @@ export function catalog(db: DatabaseSync) {
           else append.run(item.id, randomUUID(), image);
         }
       }
-      if (isDraft) hideEmptyShop(owner);
+      if (isDraft) hideListing(owner, item.id);
     });
   }
 
@@ -374,9 +430,9 @@ export function catalog(db: DatabaseSync) {
   function readEditor(owner: string) {
     const items = list(owner, true, true);
     const open = published(owner);
-    const design = appearance(owner);
+    const { style: design, version } = readAppearance(owner);
     const info = settings(owner);
-    const appearanceToken = designRevision(owner, design);
+    const appearanceToken = designRevision(owner, design, version);
     const settingsToken = infoRevision(owner, info);
     const ready = items.filter(item => !item.draft && !item.archived);
     const revisions = {
@@ -392,6 +448,23 @@ export function catalog(db: DatabaseSync) {
     list, published, save, appearance, saveAppearance, categories, saveCategory, settings, saveSettings,
     editorItems(owner: string) { return list(owner, true, true); },
     editorSnapshot(owner: string) { return transaction(() => readEditor(owner), "BEGIN"); },
+    storefrontSnapshot(owner: string, asOwner: boolean) {
+      return transaction(() => {
+        const open = published(owner);
+        if (!open && !asOwner) return;
+        const products = list(owner);
+        const style = appearance(owner);
+        if (style.presentation) {
+          const visibleIds = new Set(products.map(product => product.id));
+          style.presentation.featured = style.presentation.featured.filter(id => visibleIds.has(id));
+          if (style.presentation.coverMode === "hidden") {
+            delete style.cover;
+            delete style.headline;
+          }
+        }
+        return { published: open, products, appearance: style, settings: settings(owner) };
+      }, "BEGIN");
+    },
     checkoutSnapshot(owner: string) {
       return transaction(() => published(owner) ? { products: list(owner), settings: settings(owner) } : undefined, "BEGIN");
     },
@@ -407,7 +480,7 @@ export function catalog(db: DatabaseSync) {
         const updated = db.prepare("UPDATE listings SET draft=? WHERE owner=? AND id=? AND archived=0")
           .run(Number(draft), owner, id);
         if (!updated.changes) return "Товар не найден в каталоге.";
-        if (draft) hideEmptyShop(owner);
+        if (draft) hideListing(owner, id);
       });
     },
     setStock(owner: string, id: string, inStock: boolean, expected?: string) {
@@ -446,7 +519,7 @@ export function catalog(db: DatabaseSync) {
     archive(owner: string, id: string, on: boolean, expected?: string) {
       return changeListing(owner, id, expected, () => {
         if (!db.prepare("UPDATE listings SET archived=? WHERE owner=? AND id=?").run(Number(on), owner, id).changes) return "Товар не найден.";
-        if (on) hideEmptyShop(owner);
+        if (on) hideListing(owner, id);
       });
     },
     deleteArchived(owner: string, id: string, expected?: string) {
@@ -454,6 +527,7 @@ export function catalog(db: DatabaseSync) {
         if (!db.prepare("DELETE FROM listings WHERE owner=? AND id=? AND archived=1").run(owner, id).changes) {
           return "Товар не найден в архиве.";
         }
+        unpin(owner, id);
       });
     },
     photo(id: string, viewer?: string) {
@@ -463,8 +537,9 @@ export function catalog(db: DatabaseSync) {
         SELECT listing_images.photo FROM listing_images JOIN listings ON listings.id=listing_images.listingId
           WHERE listing_images.photoId=:id AND ${listingAccess}
         UNION ALL
-        SELECT photo FROM shop_images WHERE photoId=:id AND
-          (owner=:viewer OR owner IN (SELECT owner FROM published_shops))`)
+        SELECT photo FROM shop_images JOIN shop_appearance USING(owner) WHERE photoId=:id AND
+          (owner=:viewer OR (owner IN (SELECT owner FROM published_shops) AND
+            (slot='logo' OR json_extract(presentation,'$.coverMode') IS NOT 'hidden')))`)
         .get({ id, viewer: viewer ?? "" })?.photo as Uint8Array | undefined;
     },
   };

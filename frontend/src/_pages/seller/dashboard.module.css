@@ -259,10 +259,11 @@
 .avatar img { width: 100%; height: 100%; object-fit: contain; }
 .uploadTools { flex: 1 1 9rem; }
 
+.designSide { display: contents; }
 .preview { display: grid; min-width: 0; gap: 10px; }
 .preview h2 { display: flex; align-items: center; gap: 8px; }
 .preview h2 svg { flex: none; }
-.previewDevice { position: relative; width: min(100%, 26rem); min-width: 0; }
+.previewDevice { position: relative; width: 100%; min-width: 0; }
 .previewPulse {
   position: absolute;
   z-index: 1;
@@ -297,6 +298,7 @@
   .inlineForm, .categoryRow { grid-template-columns: minmax(0, 1fr) auto; }
 }
 @container appearance (width < 52rem) {
+  .designer { display: flex; flex-direction: column; align-items: stretch; }
   .designer[data-view=preview] .designForm,
   .designer[data-view=edit] .preview { display: none; }
   .preview > h2 {
@@ -311,13 +313,28 @@
 @container appearance (44rem <= width < 52rem) {
   .presets { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
+@container cabinet (width <= 45rem) {
+  .previewDevice {
+    width: calc(100% + 2 * var(--page-padding));
+    margin-inline: calc(-1 * var(--page-padding));
+  }
+  .screen { border-inline: 0; border-radius: 0; }
+  .screen:focus-visible { outline-offset: -3px; }
+}
 @container appearance (width >= 52rem) {
-  .designer { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); grid-template-areas: "form preview" "actions preview"; }
-  .designForm { grid-area: form; }
-  .preview { grid-area: preview; position: sticky; top: 18px; }
-  .appearanceActions { grid-area: actions; }
-  .screen { height: clamp(18rem, calc(100dvh - 200px), 42rem); }
+  .designer { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); }
+  .designSide { display: grid; gap: 12px; width: min(100%, 28rem); min-width: 0; }
+  .screen { height: clamp(16rem, calc(100dvh - 340px), 43rem); }
   .viewSwitch { display: none; }
+}
+.appearanceActions .saveActions button { padding: 10px 14px; gap: 0; min-height: 46px; }
+.appearanceActions .saveActions button > span { margin-inline-start: .28em; }
+.appearanceActions .saveActions svg { margin-inline-start: .4em; }
+.appearanceActions .saveActions [aria-disabled=true]:not([aria-busy=true]) {
+  border: 1px solid var(--line);
+  color: var(--muted);
+  background: var(--inset);
+  cursor: not-allowed;
 }
 @container appearance (width < 20.5rem) {
   .viewSwitch button svg { display: none; }
@@ -328,7 +345,22 @@
   .saveActions { align-items: stretch; }
 }
 @media (height >= 38rem) {
-  @container appearance (19rem <= width < 52rem) {
+  @container appearance (17rem <= width < 52rem) {
     .viewSwitch { position: sticky; top: 0; padding-block: 4px; }
+    .appearanceActions[data-pinned=true] {
+      position: sticky;
+      bottom: var(--nav-clearance, 0px);
+      z-index: 3;
+      background: var(--surface);
+      border: 1px solid var(--line);
+      padding: 8px;
+      border-radius: var(--radius);
+    }
+    .designForm :is(input, button, summary) { scroll-margin-block-end: calc(var(--nav-clearance, 0px) + 128px); }
+    .saveActions { gap: 6px; }
+    .appearanceActions .saveActions button { flex-grow: 1; padding-inline: 8px; }
+  }
+  @container appearance (width >= 52rem) {
+    .designSide:not(:has(.conflict)) { position: sticky; top: 16px; }
   }
 }

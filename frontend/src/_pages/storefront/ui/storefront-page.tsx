@@ -8,14 +8,14 @@ import { Storefront } from "@/widgets/storefront";
 export async function StorefrontPage({ params }: { params: Promise<{ shopSlug: string }> }) {
   const { shopSlug } = await params;
   if (shopSlug !== demoShop.slug) {
-    const owner=await currentShop()===shopSlug;
-    const catalog=store().catalog;
-    const live=catalog.published(shopSlug);
-    if (!live && !owner) notFound();
-    const products=catalog.list(shopSlug);
+    const owner = await currentShop() === shopSlug;
+    const snapshot = store().catalog.storefrontSnapshot(shopSlug, owner);
+    if (!snapshot) notFound();
+    const { published, settings, appearance, products } = snapshot;
     return <>
-      {owner && <header className="home-shell home-header"><Link href="/dashboard">← В кабинет</Link>{live?"Опубликовано":"Черновик"}</header>}
-      <Storefront key={shopSlug} shop={sellerShop(shopSlug, catalog.settings(shopSlug))} unpublished={!live} products={products} appearance={catalog.appearance(shopSlug)} />
+      {owner && <header className="home-shell home-header"><Link href="/dashboard">← В кабинет</Link>{published ? "Опубликовано" : "Черновик"}</header>}
+      <Storefront key={shopSlug} shop={sellerShop(shopSlug, settings)} unpublished={!published}
+        products={products} appearance={appearance} />
     </>;
   }
   return <DemoPage />;

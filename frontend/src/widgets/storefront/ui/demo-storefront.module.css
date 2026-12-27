@@ -129,6 +129,17 @@
 }
 
 .intro { order: 1; min-width: 0; }
+.announcement {
+  margin-block-start: 4px;
+  padding: 10px 16px;
+  border-radius: var(--radius);
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  font-size: .9375rem;
+  font-weight: 720;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
 .intro:not(:empty) { margin-block-end: 18px; }
 .headline {
   max-inline-size: 34ch;
@@ -217,6 +228,7 @@
 .reset { min-height: 44px; padding-inline: 4px; font-size: .875rem; font-weight: 700; text-decoration: underline; text-underline-offset: .2em; }
 .grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 22px 14px; }
 .grid[data-single=true] { grid-template-columns: minmax(0, 24rem); }
+.grid[data-layout=list] { grid-template-columns: minmax(0, 1fr); gap: 0; }
 .empty {
   display: grid;
   justify-items: start;
@@ -294,8 +306,8 @@
 @container shop (width < 20rem) {
   .nav { flex-wrap: wrap; }
   .nav button { flex-basis: 50%; min-height: 44px; flex-direction: row; font-size: .6875rem; gap: 1px; }
-  .symbol { flex: none; width: 32px; }
-  .badge { top: -12px; left: 50%; transform: translateX(-50%); }
+  .symbol { display: flex; flex: none; gap: 3px; justify-content: center; width: auto; min-width: 32px; height: auto; min-height: 30px; }
+  .badge { position: static; font-size: .625rem; }
   .identity :global(.harzha-logo) { font-size: 1.15rem; }
   .demoLabel { display: none; }
 }
@@ -307,6 +319,9 @@
 }
 @container shop (width >= 19.5rem) {
   .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container shop (width >= 64rem) {
+  .grid[data-layout=list] { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 32px; }
 }
 @container shop (width >= 40rem) {
   .store { --gutter: 24px; }

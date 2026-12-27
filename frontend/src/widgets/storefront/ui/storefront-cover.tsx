@@ -15,7 +15,8 @@ interface Props {
 
 export function StorefrontCover({ appearance, products, onOpen, onProducts }: Props) {
   const [index, setIndex] = useState(0);
-  const featured = products.filter(product => product.image).slice(0, 3);
+  const featured = appearance.presentation?.coverMode === "banner"
+    ? [] : products.filter(product => product.image).slice(0, 3);
   const length = featured.length + 1;
   const active = index % length;
   const product = featured[active - 1];
@@ -23,7 +24,7 @@ export function StorefrontCover({ appearance, products, onOpen, onProducts }: Pr
   const turn = (step: number) => setIndex(current => (current + step + length) % length);
 
   return <section className={s.cover} aria-label="Обложка магазина">
-    <div className={s.media} data-item={!!product}>
+    <div className={s.media} data-item={!!product} data-focus={product ? undefined : appearance.presentation?.coverFocus}>
       <Image key={photo} src={photo} alt="" fill unoptimized loading="eager" sizes="(max-width: 1280px) 100vw, 1280px" />
     </div>
     {(appearance.headline || products.length > 0) && <div className={s.caption}>
@@ -33,11 +34,11 @@ export function StorefrontCover({ appearance, products, onOpen, onProducts }: Pr
       </div>
       <div className={s.actions}>
         {product
-          ? <button className="secondary-button" onClick={() => onOpen(product)} aria-label={`Подробнее: ${product.title}`}>Подробнее</button>
-          : products.length > 0 && <button className="secondary-button" onClick={onProducts}>К товарам <ShopIcon name="down" size={18} /></button>}
+          ? <button type="button" className="secondary-button" onClick={() => onOpen(product)} aria-label={`Подробнее: ${product.title}`}>Подробнее</button>
+          : products.length > 0 && <button type="button" className="secondary-button" onClick={onProducts}><span>К товарам</span><ShopIcon name="down" size={18} /></button>}
         {length > 1 && <div className={s.turn} role="group" aria-label="Листать подборку">
-          <button className="icon-button" aria-label="Предыдущий товар" onClick={() => turn(-1)}><ShopIcon name="left" /></button>
-          <button className="icon-button" aria-label="Следующий товар" onClick={() => turn(1)}><ShopIcon name="right" /></button>
+          <button type="button" className="icon-button" aria-label="Предыдущий товар" onClick={() => turn(-1)}><ShopIcon name="left" /></button>
+          <button type="button" className="icon-button" aria-label="Следующий товар" onClick={() => turn(1)}><ShopIcon name="right" /></button>
         </div>}
       </div>
     </div>}

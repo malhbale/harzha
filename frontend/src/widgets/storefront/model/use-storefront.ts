@@ -43,12 +43,12 @@ export function useStorefront(shop: Shop, products: Product[], preview = false) 
     setSelectedCategory(next);
     setFilters(retainCatalogFilters(filters, catalogFacets(products, next)));
   }
-  function resetFilters() {
+  const resetFilters = useCallback(() => {
     setQuery("");
     setFilters({});
     setPreferences(defaultPreferences);
     setSelectedCategory(null);
-  }
+  }, []);
   const count = cart.items.reduce((total, item) => total + item.quantity, 0);
   const externalCartChanged = panel === "cart" && cart.revision !== cartRevisionAtOpen;
   const acknowledgeCart = () => setCartRevisionAtOpen(cart.revision);

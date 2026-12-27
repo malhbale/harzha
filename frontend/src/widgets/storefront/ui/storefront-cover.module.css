@@ -9,6 +9,8 @@
 .media { position: relative; height: clamp(11rem, 27cqi, 25rem); background: var(--inset); }
 .media img { object-fit: cover; }
 .media[data-item=true] img { object-fit: contain; }
+.media[data-focus=top] img { object-position: center top; }
+.media[data-focus=bottom] img { object-position: center bottom; }
 .caption {
   display: flex;
   flex-wrap: wrap;
@@ -21,5 +23,6 @@
 .copy h2 { font-size: clamp(1.25rem, 3cqi, 2rem); font-weight: 750; line-height: 1.15; letter-spacing: -.035em; }
 .copy p { margin-top: 5px; font-size: 1rem; color: var(--muted); font-variant-numeric: tabular-nums; }
 .actions, .turn { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.actions, .actions > button { min-width: 0; max-width: 100%; }
 .actions button svg { flex: none; }
 .turn button { border: 1px solid var(--line); }

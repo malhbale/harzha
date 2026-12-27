@@ -2,6 +2,7 @@ import type { Appearance } from "@/shared/model/appearance";
 import type { Shop } from "@/entities/shop";
 import type { Product } from "@/entities/product";
 import { DemoStorefront } from "./demo-storefront";
+import { featuredFirst } from "../model/presentation";
 
 // Pick the more legible foreground using the relative luminance of the seller's colour.
 function darkBackground(hex: string) {
@@ -12,9 +13,17 @@ function darkBackground(hex: string) {
   return 0.2126 * r + 0.7152 * g + 0.0722 * b < 0.179;
 }
 
-type Props = { shop: Shop; products: Product[]; appearance: Appearance; preview?: boolean; unpublished?: boolean };
+type Props = {
+  shop: Shop;
+  products: Product[];
+  appearance: Appearance;
+  preview?: boolean;
+  previewChange?: { target: "top" | "products" };
+  unpublished?: boolean;
+};
 
 export function Storefront(props: Props) {
   const initialTheme = darkBackground(props.appearance.background) ? "dark" : "light";
-  return <DemoStorefront {...props} initialTheme={initialTheme} />;
+  const products = featuredFirst(props.products, props.appearance.presentation?.featured);
+  return <DemoStorefront {...props} products={products} initialTheme={initialTheme} />;
 }

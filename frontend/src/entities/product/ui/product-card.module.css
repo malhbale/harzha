@@ -1,4 +1,7 @@
 .product {
+  --picture-ratio: 7 / 6;
+  --picture-radius: var(--radius);
+  --action-radius: var(--radius);
   position: relative;
   display: flex;
   flex-direction: column;
@@ -10,8 +13,8 @@
 .product .picture {
   display: grid;
   place-items: center;
-  aspect-ratio: 7 / 6;
-  border-radius: var(--radius);
+  aspect-ratio: var(--picture-ratio);
+  border-radius: var(--picture-radius);
   color: var(--muted);
   font-size: .8125rem;
   overflow: hidden;
@@ -19,7 +22,8 @@
 
 .picture:has(> span) { background: var(--inset) !important; }
 .picture:not(.showcase) { --product-photo-background: var(--inset); }
-.picture:not(.showcase) img { object-fit: contain; }
+.picture:not(.showcase) img, .product[data-fit=contain] .picture img { object-fit: contain; }
+.product[data-fit=cover] .picture img { object-fit: cover; }
 .showcase img { transition: transform 200ms ease; }
 
 .details {
@@ -36,12 +40,13 @@
   line-height: 1.35;
 }
 .open { text-align: start; }
-.open::after { position: absolute; inset: 0; content: ""; border-radius: var(--radius); }
+.open::after { position: absolute; inset: 0; content: ""; border-radius: var(--action-radius); }
 .open:focus-visible { outline: none; }
 .open:focus-visible::after { outline: 2px solid var(--focus); outline-offset: 3px; box-shadow: 0 0 0 3px var(--surface); }
 .variants, .unavailable { color: var(--paper-muted, var(--muted)); font-size: .8125rem; overflow-wrap: anywhere; }
 .variants { margin-top: 3px; }
 .price {
+  display: block;
   margin-top: 3px;
   font-size: 1.0625rem;
   font-weight: 800;
@@ -56,6 +61,7 @@
   z-index: 1;
   width: 100%;
   min-height: 44px;
+  border-radius: var(--action-radius);
   gap: 6px;
   padding: 6px 8px;
   font-size: .875rem;
@@ -111,12 +117,12 @@
   display: grid;
   grid-template-columns: 44px minmax(0, 1fr) 44px;
   align-items: center;
-  border-radius: var(--radius);
+  border-radius: var(--action-radius);
   background: var(--accent-soft);
   color: var(--accent-text);
 }
-.step { position: relative; border-radius: var(--radius); }
-.step::before { border-radius: var(--radius-sm); }
+.step { position: relative; border-radius: var(--action-radius); }
+.step::before { border-radius: min(var(--action-radius), var(--radius-sm)); }
 .step:active:not(:disabled, [aria-disabled=true])::before { background: var(--inset); }
 .step[aria-disabled=true] { color: var(--muted); cursor: not-allowed; }
 .step:focus-visible { z-index: 1; }
@@ -133,7 +139,7 @@
 .readout small { display: block; font-size: .75rem; font-weight: 600; }
 
 @container shop (width >= 40rem) {
-  .product .picture { aspect-ratio: 4 / 5; border-radius: 14px; }
+  .product { --picture-ratio: 4 / 5; --picture-radius: 14px; }
   .details { padding-top: 12px; }
   .details h3 { font-size: 1rem; }
   .price { font-size: 1.1875rem; }
@@ -147,6 +153,34 @@
   .price { font-size: 1.25rem; }
   .purchase { padding-top: 11px; }
 }
+
+.product[data-layout=list] {
+  --picture-ratio: 4 / 5;
+  --thumbnail-width: clamp(60px, 34%, 10rem);
+  --row-padding: clamp(10px, 1.8cqi, 18px);
+  display: grid;
+  grid-template-columns: var(--thumbnail-width) minmax(0, 1fr);
+  align-items: start;
+  column-gap: clamp(10px, 2cqi, 20px);
+  padding-block: var(--row-padding);
+  border-block-end: 1px solid color-mix(in srgb, currentColor 16%, transparent);
+}
+.product[data-layout=list] .details { align-self: center; padding-top: 0; }
+.product[data-layout=list] .purchase { width: min(100%, 16rem); }
+.product[data-layout=list] .save {
+  inset-block-start: calc(var(--row-padding) + 4px);
+  inset-inline: calc(var(--thumbnail-width) - 44px - 4px) auto;
+}
+
+@container shop (width < 20rem) {
+  .product[data-layout=list] .details { display: contents; }
+  .product[data-layout=list] .summary { align-self: center; }
+  .product[data-layout=list] .purchase { grid-column: 1 / -1; width: 100%; }
+}
+
+.product[data-ratio=square] { --picture-ratio: 1; }
+.product[data-ratio=portrait] { --picture-ratio: 4 / 5; }
+.product[data-corners=straight] { --picture-radius: 0px; --action-radius: 4px; }
 
 @media (hover: hover) {
   .open:hover, .softAction:hover { text-decoration: underline; text-underline-offset: .15em; }

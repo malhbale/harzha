@@ -1,13 +1,18 @@
-import { useEffect, useRef, useState, type CSSProperties } from "react";
-import type { Product } from "@/entities/product";
+import { useEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
+import { showcaseProducts, type Product } from "@/entities/product";
 import { sellerShop } from "@/entities/shop";
-import type { Accent, Appearance, ShopSettings } from "@/shared/model/appearance";
+import {
+  defaultPresentation, MAX_ANNOUNCEMENT_LENGTH, type Appearance, type ShopSettings, type StorePresentation,
+} from "@/shared/model/appearance";
 import { Feedback } from "@/shared/ui/feedback";
 import { Icon } from "@/shared/ui/icon";
 import { Storefront } from "@/widgets/storefront";
 import { AppearanceConflict, useChangedFields, type AppearanceSaveProps } from "./appearance-feedback";
+import { CardSettings, DesignChoice } from "./presentation-controls";
+import { FeaturedProducts } from "./featured-products";
 import type { Send } from "./dashboard";
 import styles from "./dashboard.module.css";
+import controls from "./presentation.module.css";
 
 const presets = [
   { title: "Светлый", background: "#f8f9fb", accent: "coral", sample: "#ca3929", hint: "Коралловый акцент" },
@@ -27,6 +32,7 @@ const accents = [
   { value: "olive", label: "Оливковый" },
 ] as const;
 const hexColor = /^#[a-f0-9]{6}$/i;
+const examples = showcaseProducts.slice(0, 4);
 
 type Props = AppearanceSaveProps & {
   owner: string;
@@ -44,12 +50,28 @@ type Props = AppearanceSaveProps & {
 type ImageSlot = "cover" | "logo";
 type ImageDraft = { file: File; url: string } | null;
 
+// A change can replace the focused button, move the sticky footer or shorten
+// the form. Resolve the visible target after React has updated the layout.
+function focusControl(ref: RefObject<HTMLElement | null>) {
+  requestAnimationFrame(() => {
+    const control = ref.current;
+    if (!control?.getClientRects().length || document.querySelector("dialog[open]")) return;
+    control.focus({ preventScroll: true });
+    const { left, top, width, height } = control.getBoundingClientRect();
+    if (!control.contains(document.elementFromPoint(left + width / 2, top + height / 2))) {
+      control.scrollIntoView({ block: "center", behavior: "instant" });
+    }
+  });
+}
+
 function useImage(saved?: string) {
+  const input = useRef<HTMLInputElement>(null);
   const [stored, setDraft] = useState<ImageDraft>();
   const draft = stored === null && !saved ? undefined : stored;
   if (draft !== stored) setDraft(draft);
   useEffect(() => () => { if (draft) URL.revokeObjectURL(draft.url); }, [draft]);
   return {
+    input,
     src: draft === undefined ? saved : draft?.url,
     changed: draft !== undefined,
     set(file?: File) {
@@ -70,16 +92,25 @@ export function Designer({
   const logo = useImage(saved.logo);
   const base = { headline: saved.headline ?? "", background: saved.background.toLowerCase(), accent: saved.accent ?? "coral" };
   const { draft, update: updateDraft, reset: resetDraft } = useChangedFields(base);
+  const savedPresentation = saved.presentation ?? defaultPresentation;
+  const layout = useChangedFields(savedPresentation);
+  const presentation = { ...savedPresentation, ...layout.draft };
+  const { coverMode, coverFocus, announcement, featured } = presentation;
+  const missingProduct = featured.some(id => !products.some(item => item.id === id));
   const [warning, setWarning] = useState<ImageSlot>();
   const [result, setResult] = useState<"saved" | "cancelled" | "review">();
   const [view, setView] = useState<"edit" | "preview">("edit");
+  const [previewChange, setPreviewChange] = useState<{ target: "top" | "products" }>();
   const designer = useRef<HTMLDivElement>(null);
+  const editOffset = useRef(0);
   const saveButton = useRef<HTMLButtonElement>(null);
+  const coralButton = useRef<HTMLButtonElement>(null);
   const pulse = useRef<HTMLSpanElement>(null);
   const { headline, background: hex, accent } = { ...base, ...draft };
   const valid = hexColor.test(hex);
   const background = valid ? hex : base.background;
-  const changed = Object.keys(draft).length > 0 || cover.changed || logo.changed;
+  const changed = Object.keys(draft).length > 0 || Object.keys(layout.draft).length > 0 || cover.changed || logo.changed;
+  const canSave = changed && valid && !warning && !missingProduct;
   const selectedPreset = presets.find(preset => valid && background === preset.background && accent === preset.accent);
 
   useEffect(() => { setDirty(changed); }, [changed, setDirty]);
@@ -91,7 +122,7 @@ export function Designer({
       { opacity: 0, transform: "scaleX(1)" },
     ], { duration: 230, easing: "ease-out" });
     return () => animation?.cancel();
-  }, [accent, background, changed, cover.src, headline, logo.src, view]);
+  }, [accent, background, changed, cover.src, headline, logo.src, view, layout.draft]);
 
   function clearMessages() {
     clearError();
@@ -104,12 +135,21 @@ export function Designer({
     updateDraft({ background: hexColor.test(value) ? value.toLowerCase() : value });
   }
 
+  function changeLayout(patch: Partial<StorePresentation>) {
+    clearError();
+    setResult(previous => previous === "review" ? previous : undefined);
+    layout.update(patch);
+    setPreviewChange({ target: "announcement" in patch || "coverFocus" in patch || "coverMode" in patch ? "top" : "products" });
+  }
+
   function reset() {
     clearMessages();
     setResult(undefined);
     cover.reset();
     logo.reset();
     resetDraft();
+    layout.reset();
+    setPreviewChange({ target: "top" });
   }
 
   function resolve(choice: "discard" | "keep") {
@@ -119,7 +159,7 @@ export function Designer({
       setResult("review");
     }
     onResolve(choice);
-    requestAnimationFrame(() => saveButton.current?.focus());
+    focusControl(saveButton);
   }
 
   async function save() {
@@ -128,18 +168,28 @@ export function Designer({
     form.set("background", background);
     form.set("accent", accent);
     form.set("headline", headline);
+    if (Object.keys(layout.draft).length) form.set("presentation", JSON.stringify(layout.draft));
     cover.append(form, "cover");
     logo.append(form, "logo");
     if (await send("appearance", form)) {
       reset();
       setResult("saved");
+      focusControl(saveButton);
     }
   }
 
   function show(next: typeof view) {
     if (view === next) return;
+    if (view === "edit") editOffset.current = Math.max(0, -(designer.current?.getBoundingClientRect().top ?? 0));
+    if (next === "preview") setPreviewChange(previous => previous && { ...previous });
     setView(next);
-    requestAnimationFrame(() => designer.current?.scrollIntoView({ block: "start" }));
+    requestAnimationFrame(() => {
+      if (!designer.current) return;
+      window.scrollBy({
+        top: designer.current.getBoundingClientRect().top + (next === "edit" ? editOffset.current : 0),
+        behavior: "instant",
+      });
+    });
   }
 
   function upload(slot: ImageSlot) {
@@ -149,7 +199,7 @@ export function Designer({
       <div className={styles.actions}>
         <label className={`secondary-button ${styles.upload}`} data-disabled={busy}>
           <Icon name="upload" size={18} /> {image.src ? "Заменить" : "Загрузить"} {label}
-          <input type="file" accept="image/jpeg,image/png,image/webp" disabled={busy}
+          <input ref={image.input} type="file" accept="image/jpeg,image/png,image/webp" disabled={busy}
             aria-invalid={warning === slot} aria-describedby={slot + "-upload-help" + (warning === slot ? " " + slot + "-upload-error" : "")}
             onChange={event => {
               const file = event.target.files?.[0];
@@ -161,10 +211,16 @@ export function Designer({
                 return;
               }
               image.set(file);
+              setPreviewChange({ target: "top" });
             }} />
         </label>
         {image.src && <button type="button" className={`icon-button ${styles.danger}`} aria-label={"Удалить " + label}
-          title={"Удалить " + label} onClick={() => { clearMessages(); image.set(); }}>
+          title={"Удалить " + label} onClick={() => {
+            clearMessages();
+            image.set();
+            setPreviewChange({ target: "top" });
+            focusControl(image.input);
+          }}>
           <Icon name="trash" size={18} />
         </button>}
       </div>
@@ -179,6 +235,7 @@ export function Designer({
     : result === "cancelled" ? "Изменения отменены."
     : !valid ? "Исправьте код цвета (HEX)."
     : warning ? "Проверьте выбранное изображение."
+    : missingProduct ? "Уберите недоступный товар в разделе «Первые товары»."
     : result === "review" ? (changed ? "Проверьте значения. Сохранение применит ваши правки поверх новой версии."
       : "Ваши правки совпадают с сохранённым оформлением.")
     : changed ? "Есть несохранённые изменения." : undefined;
@@ -195,9 +252,13 @@ export function Designer({
       </div>
       <form id="appearance-form" className={styles.designForm} onSubmit={event => {
         event.preventDefault();
-        if (!busy && !hasConflict && changed && valid && !warning) void save();
+        if (!busy && !hasConflict && canSave) void save();
       }}>
         <fieldset disabled={busy}>
+          <section className={styles.panel} aria-labelledby="catalog-layout-title">
+            <h2 id="catalog-layout-title">Карточки товаров</h2>
+            <CardSettings presentation={presentation} update={changeLayout} />
+          </section>
           <section className={styles.panel} aria-labelledby="background-title">
             <div className={styles.panelHeading}>
               <h2 id="background-title">Цвета витрины</h2>
@@ -240,6 +301,7 @@ export function Designer({
                 <h3 className={styles.designLabel}>Акцент</h3>
                 <div className={styles.actions} role="group" aria-label="Цвет акцента">
                   {accents.map(({ value, label }) => <button type="button" className="option" key={value}
+                    ref={value === "coral" ? coralButton : undefined}
                     aria-pressed={accent === value} onClick={() => { clearMessages(); updateDraft({ accent: value }); }}>
                     <span className={styles.accentDot} data-sample={value} aria-hidden="true" />
                     {label}{accent === value && <Icon name="check" size={16} />}
@@ -248,22 +310,49 @@ export function Designer({
                 {accent !== "coral" && <button type="button" className={styles.textButton} onClick={() => {
                   clearMessages();
                   updateDraft({ accent: "coral" });
+                  focusControl(coralButton);
                 }}>Сбросить акцент</button>}
               </div>
             </details>
           </section>
+          <section className={styles.panel} aria-labelledby="featured-title">
+            <h2 id="featured-title">Первые товары</h2>
+            <FeaturedProducts products={products} ids={featured} onChange={ids => changeLayout({ featured: ids })} />
+          </section>
           <section className={styles.panel} aria-labelledby="content-title">
             <div className={styles.panelHeading}>
               <h2 id="content-title">Содержимое витрины</h2>
-              <p className={styles.muted}>Без обложки покупатель сразу увидит каталог.</p>
             </div>
             <div className={styles.contentGroup}>
-              <h3>Обложка магазина</h3>
+              <label className={styles.field} htmlFor="shop-announcement">Объявление над каталогом</label>
+              <input className="control" id="shop-announcement" placeholder="Например, доставка в подарок" value={announcement}
+                maxLength={MAX_ANNOUNCEMENT_LENGTH} aria-describedby="announcement-help"
+                onChange={event => changeLayout({ announcement: event.target.value })} />
+              <p id="announcement-help" className={styles.muted}>Оставьте пустым, чтобы скрыть. {announcement.length}/{MAX_ANNOUNCEMENT_LENGTH}</p>
+            </div>
+            <div className={styles.contentGroup}>
+              <DesignChoice title="Обложка магазина" value={coverMode} onChange={coverMode => changeLayout({ coverMode })} options={[
+                { value: "carousel", label: "Подборка" },
+                { value: "banner", label: "Баннер" },
+                { value: "hidden", label: "Скрыть" },
+              ]} />
+              <p className={styles.muted}>{coverMode === "hidden"
+                ? "Фото и заголовок хранятся в кабинете. Покупатель их не увидит."
+                : coverMode === "banner" ? "Одно фото с заголовком и кнопкой перехода к товарам."
+                : "На обложке можно листать первые три товара каталога."}</p>
               {cover.src && <img className={styles.cover} src={cover.src} alt="Загруженная обложка" />}
               {upload("cover")}
+              {cover.src && coverMode !== "hidden" && <DesignChoice title="Что оставить в кадре" value={coverFocus}
+                onChange={coverFocus => changeLayout({ coverFocus })} options={[
+                  { value: "top", label: "Верх" }, { value: "center", label: "Центр" }, { value: "bottom", label: "Низ" },
+                ]} />}
               <label className={styles.field}>Заголовок обложки
                 <input className="control" maxLength={40} value={headline} placeholder="Необязательно"
-                  onChange={event => { clearMessages(); updateDraft({ headline: event.target.value }); }} />
+                  onChange={event => {
+                    clearMessages();
+                    updateDraft({ headline: event.target.value });
+                    setPreviewChange({ target: "top" });
+                  }} />
               </label>
             </div>
             <div className={styles.contentGroup}>
@@ -276,34 +365,38 @@ export function Designer({
           </section>
         </fieldset>
       </form>
-      <section id="appearance-preview" className={styles.preview} aria-labelledby="preview-title">
-        <h2 id="preview-title"><Icon name="phone" size={20} /> Предпросмотр</h2>
-        <div className={styles.previewDevice}>
-          <span ref={pulse} className={styles.previewPulse} aria-hidden="true" data-accent-sample={accent} />
-          <div className={styles.screen} tabIndex={0} role="region" aria-label="Прокручиваемая витрина">
-            <Storefront preview shop={sellerShop(owner, settings)} products={products}
-              appearance={{ cover: cover.src, logo: logo.src, headline, background, accent }} />
+      <div className={styles.designSide}>
+        <section id="appearance-preview" className={styles.preview} aria-labelledby="preview-title">
+          <h2 id="preview-title"><Icon name="phone" size={20} /> Предпросмотр</h2>
+          {!products.length && <p className={styles.muted}>Показаны примеры. На витрине появятся только ваши товары.</p>}
+          <div className={styles.previewDevice}>
+            <span ref={pulse} className={styles.previewPulse} aria-hidden="true" data-accent-sample={accent} />
+            <div className={styles.screen} tabIndex={0} role="region" aria-label="Прокручиваемая витрина">
+              <Storefront key={products.length ? "shop" : "examples"} preview previewChange={previewChange}
+                shop={sellerShop(owner, settings)} products={products.length ? products : examples}
+                appearance={{ cover: cover.src, logo: logo.src, headline: headline.trim(), background, accent, presentation }} />
+            </div>
           </div>
-        </div>
-      </section>
-      {hasConflict ? <div className={styles.appearanceActions}>
-        <AppearanceConflict heading="Оформление изменилось в другой вкладке." active={active} busy={busy}
-          discard={() => resolve("discard")} keep={() => resolve("keep")} />
-      </div> : <div className={styles.appearanceActions}>
-        {error ? <Feedback error={error} /> : status && <p className={result === "saved" ? "feedback" : styles.muted} role="status">{status}</p>}
-        <div className={styles.saveActions}>
-          {result === "saved" && !published && afterSave ? <button type="button" className="primary-button" disabled={busy} onClick={afterSave}>
-            К публикации <Icon name="right" size={18} />
-          </button> : <button ref={saveButton} type="submit" form="appearance-form" className="primary-button"
-            aria-label={saving ? "Сохраняем оформление" : "Сохранить оформление"} aria-disabled={busy || !changed || !valid || !!warning}
-            aria-busy={saving}>{saving ? "Сохраняем…" : "Сохранить оформление"}</button>}
-          {changed && <button type="button" className="secondary-button" disabled={busy} onClick={() => {
-            reset();
-            setResult("cancelled");
-            saveButton.current?.focus({ preventScroll: true });
-          }}>Отменить изменения</button>}
-        </div>
-      </div>}
+        </section>
+        {hasConflict ? <div className={styles.appearanceActions}>
+          <AppearanceConflict heading="Оформление изменилось в другой вкладке." active={active} busy={busy}
+            discard={() => resolve("discard")} keep={() => resolve("keep")} />
+        </div> : <div className={styles.appearanceActions} data-pinned={changed || !!status || !!error}>
+          {error ? <Feedback error={error} /> : status && <p className={result === "saved" ? "feedback" : styles.muted} role="status">{status}</p>}
+          <div className={styles.saveActions}>
+            {result === "saved" && !published && afterSave ? <button type="button" ref={saveButton} className="primary-button" disabled={busy} onClick={afterSave}>
+              К публикации <Icon name="right" size={18} />
+            </button> : <button ref={saveButton} type="submit" form="appearance-form" className="primary-button"
+              aria-label={saving ? "Сохраняем оформление" : "Сохранить оформление"} aria-disabled={busy || !canSave}
+              aria-busy={saving}>{saving ? "Сохраняем…" : <>Сохранить<span className={controls.buttonSuffix}> оформление</span></>}</button>}
+            {changed && <button type="button" className="secondary-button" aria-label="Отменить изменения" disabled={busy} onClick={() => {
+              reset();
+              setResult("cancelled");
+              focusControl(saveButton);
+            }}>Отменить<span className={controls.buttonSuffix}> изменения</span></button>}
+          </div>
+        </div>}
+      </div>
     </div>
   </div>;
 }

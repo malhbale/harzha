@@ -12,7 +12,12 @@ export type AppearanceSaveProps = {
 };
 
 function omitUnchanged<T extends object>(draft: Partial<T>, base: T): Partial<T> {
-  const unchanged = (Object.keys(draft) as (keyof T)[]).filter(key => draft[key] === base[key]);
+  const unchanged = (Object.keys(draft) as (keyof T)[]).filter(key => {
+    const changed = draft[key];
+    const saved = base[key];
+    return changed === saved || (Array.isArray(changed) && Array.isArray(saved) && changed.length === saved.length &&
+      changed.every((value, index) => value === saved[index]));
+  });
   if (!unchanged.length) return draft;
   const next = { ...draft };
   for (const key of unchanged) delete next[key];

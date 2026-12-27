@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
+import dynamic from "next/dynamic";
 import type { Listing } from "@/entities/seller";
 import type { Appearance, ShopSettings } from "@/shared/model/appearance";
 import { Feedback } from "@/shared/ui/feedback";
@@ -11,13 +12,16 @@ import { ThemeToggle } from "@/shared/ui/theme-toggle";
 import { ShopLogo } from "@/widgets/storefront";
 import { logout } from "./actions";
 import { Categories } from "./categories";
-import { Designer } from "./designer";
 import { Inventory } from "./inventory";
 import type { CategoryChange, CategoryRef, CategoryRequest } from "./product-form";
 import { Settings } from "./settings";
 import { matches, metrics, type Mode } from "./metrics";
 import { DashboardDialog, WidgetForm, useWidgets, type Panel } from "./dashboard-dialog";
 import styles from "./overview.module.css";
+
+const Designer = dynamic(() => import("./designer").then(module => module.Designer), {
+  loading: () => <p role="status">Загружаем конструктор…</p>,
+});
 
 type Catalog = {
   items: Listing[];

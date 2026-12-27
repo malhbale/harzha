@@ -1,5 +1,6 @@
 import { revalidatePath } from "next/cache";
-import { currentShop, staleCategory, staleProduct, stalePublication, staleShop, store } from "@/entities/seller";
+import { currentShop, staleCategory, staleFeatured, staleProduct, stalePublication, staleShop, store } from "@/entities/seller";
+import { readPresentationPatch, type StorePresentation } from "@/shared/model/appearance";
 import { readCatalogForm, readGallery, readImage } from "./upload";
 
 const fail = (error: string, status = 400) => Response.json({ error }, { status });
@@ -58,15 +59,31 @@ export async function POST(request: Request) {
     }
     case "appearance": {
       const accent = form.get("accent");
-      if (accent !== null && typeof accent !== "string") return fail("Выберите акцент витрины.");
+      const background = form.get("background");
+      const headline = form.get("headline");
+      if (["background", "accent", "headline", "presentation", "cover", "logo", "removeCover", "removeLogo"]
+        .some(field => form.getAll(field).length > 1)) return fail("Параметры оформления не должны повторяться.");
+      if (typeof background !== "string" || (accent !== null && typeof accent !== "string") ||
+          (headline !== null && typeof headline !== "string")) return fail("Проверьте цвета и заголовок витрины.");
+      if (["removeCover", "removeLogo"].some(field => form.has(field) && form.get(field) !== "true" && form.get(field) !== "false") ||
+          (form.has("cover") && form.get("removeCover") === "true") ||
+          (form.has("logo") && form.get("removeLogo") === "true")) return fail("Выберите одно действие для каждого изображения.");
+      let patch: Partial<StorePresentation> | undefined;
+      const raw = form.get("presentation");
+      if (raw !== null) {
+        const invalid = "Проверьте оформление каталога и обложки.";
+        if (typeof raw !== "string") return fail(invalid);
+        patch = readPresentationPatch(raw);
+        if (!patch) return fail(invalid);
+      }
       const cover = await readImage(form, "cover");
       if (typeof cover === "string") return fail(cover);
       const logo = await readImage(form, "logo");
       if (typeof logo === "string") return fail(logo);
-      error = catalog.saveAppearance(owner, String(form.get("background")), {
+      error = catalog.saveAppearance(owner, background, {
         cover: cover ?? (form.get("removeCover") === "true" ? null : undefined),
         logo: logo ?? (form.get("removeLogo") === "true" ? null : undefined),
-      }, form.has("headline") ? String(form.get("headline")) : undefined, accent ?? undefined, revision);
+      }, headline ?? undefined, accent ?? undefined, revision, patch);
       break;
     }
     case "save": {
@@ -110,7 +127,7 @@ export async function POST(request: Request) {
     }
     default: return fail("Неизвестное действие.");
   }
-  if (error === staleCategory || error === staleShop || error === stalePublication) {
+  if (error === staleCategory || error === staleFeatured || error === staleShop || error === stalePublication) {
     return Response.json({
       error: revision || error === staleCategory ? error : "Обновите страницу, чтобы проверить последнюю версию магазина.",
       catalog: catalog.editorSnapshot(owner),

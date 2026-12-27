@@ -22,6 +22,7 @@ interface Props {
   initialTheme?: "light" | "dark";
   appearance?: Appearance;
   preview?: boolean;
+  previewChange?: { target: "top" | "products" };
   unpublished?: boolean;
 }
 
@@ -42,8 +43,17 @@ function revealCategory(button: HTMLButtonElement) {
   if (before < 0 || after > 0) rail.scrollBy({ left: before < 0 ? before : after, behavior: "instant" });
 }
 
-export function DemoStorefront({ shop, products, initialTheme, appearance, preview = false, unpublished = false }: Props) {
+// Enlarged text can switch the preview between a phone, tablet and desktop
+// layout. Measure the sticky element in the preview's own scroll container.
+function previewHeader(bar: HTMLElement | null) {
+  return [bar, bar?.parentElement].find(element => element && getComputedStyle(element).position === "sticky");
+}
+
+export function DemoStorefront({ shop, products, initialTheme, appearance, preview = false, previewChange, unpublished = false }: Props) {
   const demo = !appearance;
+  const presentation = appearance?.presentation;
+  const announcement = presentation?.announcement.trim();
+  const showCover = presentation?.coverMode !== "hidden";
   const isolated = preview || unpublished;
   const {
     cart, count, changeQuantity, replaceVariant, categories, category, setCategory,
@@ -67,11 +77,30 @@ export function DemoStorefront({ shop, products, initialTheme, appearance, previ
   const [filterOpen, setFilterOpen] = useState(false);
   const [delivery, setDelivery] = useState(false);
   const surface = useRef<HTMLElement>(null);
+  const topBar = useRef<HTMLDivElement>(null);
   const search = useRef<HTMLInputElement>(null);
   const catalog = useRef<HTMLElement>(null);
   const desktopFavorite = useRef<HTMLButtonElement>(null);
+  const compactMenu = useRef<HTMLDivElement>(null);
   const favoriteTab = useRef<HTMLButtonElement>(null);
   const cartUpdate = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (!preview || !previewChange) return;
+    // Reveal the part being edited, without scrolling the surrounding seller
+    // form or changing its focus. A customer session never enters this effect.
+    setSavedOnly(false);
+    setAlternate(false);
+    resetFilters();
+    const frame = requestAnimationFrame(() => {
+      const screen = surface.current?.parentElement;
+      if (!screen?.clientHeight) return;
+      const first = previewChange.target === "products" && catalog.current?.querySelector("article");
+      const offset = (previewHeader(topBar.current)?.offsetHeight ?? 0) + 12;
+      const top = first ? screen.scrollTop + first.getBoundingClientRect().top - screen.getBoundingClientRect().top - offset : 0;
+      screen.scrollTo({ top, behavior: "instant" });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [preview, previewChange, resetFilters]);
   useEffect(() => { setAlternate(false); }, [appearance?.background]);
   useEffect(() => {
     if (!demo || initialTheme) return;
@@ -116,7 +145,8 @@ export function DemoStorefront({ shop, products, initialTheme, appearance, previ
       const behavior = matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth";
       const screen = surface.current?.parentElement;
       if (preview && screen) {
-        screen.scrollBy({ top: target.getBoundingClientRect().top - screen.getBoundingClientRect().top - screen.clientTop, behavior });
+        const offset = (previewHeader(topBar.current)?.offsetHeight ?? 0) + screen.clientTop;
+        screen.scrollBy({ top: target.getBoundingClientRect().top - screen.getBoundingClientRect().top - offset, behavior });
       } else target.scrollIntoView({ behavior, block: "start" });
     });
   }
@@ -133,6 +163,26 @@ export function DemoStorefront({ shop, products, initialTheme, appearance, previ
       if (document.activeElement !== document.body) return;
       const buttons = surface.current?.querySelectorAll<HTMLButtonElement>(selector);
       Array.from(buttons ?? []).find(button => button.getClientRects().length)?.focus();
+    });
+  }
+
+  function revealPreviewFocus(field: HTMLElement) {
+    if (!preview || !field.matches(":focus-visible") || field.closest("dialog")) return;
+    requestAnimationFrame(() => {
+      if (field !== document.activeElement) return;
+      const screen = surface.current?.parentElement;
+      const header = previewHeader(topBar.current);
+      if (!screen || header?.contains(field) || compactMenu.current?.contains(field)) return;
+      const menu = compactMenu.current?.getBoundingClientRect();
+      const start = screen.getBoundingClientRect().top + screen.clientTop;
+      const top = start + (header?.offsetHeight ?? 0) + 8;
+      const bottom = (menu && menu.width >= screen.clientWidth / 2 ? menu.top : start + screen.clientHeight) - 8;
+      if (bottom <= top) return;
+      const card = field.closest("article")?.getBoundingClientRect();
+      const target = card && card.height <= bottom - top ? card : field.getBoundingClientRect();
+      const shift = target.top < top || target.height > bottom - top
+        ? target.top - top : Math.max(0, target.bottom - bottom);
+      if (shift) screen.scrollBy({ top: shift, behavior: "instant" });
     });
   }
 
@@ -172,9 +222,9 @@ export function DemoStorefront({ shop, products, initialTheme, appearance, previ
     data-palette={theme ?? "system"} data-accent={appearance?.accent ?? "coral"} data-preview={preview}
     data-custom={Boolean(background)}
     style={background ? { "--paper": background } as CSSProperties : undefined}>
-    <div className={s.store}>
+    <div className={s.store} onFocusCapture={preview ? event => revealPreviewFocus(event.target) : undefined}>
       <nav className={s.header} aria-label="Разделы магазина">
-        <div className={s.topBar}>
+        <div ref={topBar} className={s.topBar}>
           <div className={s.mast}>
             <div className={s.identity}>
               {appearance?.logo && <img src={appearance.logo} alt="" />}
@@ -203,10 +253,10 @@ export function DemoStorefront({ shop, products, initialTheme, appearance, previ
           <div className={`${s.nav} ${s.wide}`}>{favoriteButton(true)}{cartTab}</div>
           {themeToggle}
         </div>
-        <div className={`${s.nav} ${s.compact}`}>
+        <div className={`${s.nav} ${s.compact}`} ref={compactMenu}>
           {catalogTab}{favoriteButton(false)}{deliveryTab}{cartTab}
         </div>
-        <span className="sr-only" id={savedCountId}>{productCount(savedProducts.length)}</span>
+        {savedProducts.length > 0 && <span className="sr-only" id={savedCountId}>{productCount(savedProducts.length)}</span>}
         <p className="sr-only" role="status">{favoriteNotice}</p>
         <p className="sr-only" role="status">{!panel && !notice?.error && notice?.text}</p>
       </nav>
@@ -216,10 +266,12 @@ export function DemoStorefront({ shop, products, initialTheme, appearance, previ
           restoreVisibleButton("[data-filter-trigger] button");
         }} />}
       {!savedOnly && !demo && <div className={s.intro}>
-        {appearance.cover
-          ? <StorefrontCover key={appearance.cover} appearance={{ ...appearance, cover: appearance.cover }} products={products}
+        {announcement && <p className={s.announcement}>{announcement}</p>}
+        {showCover && (appearance.cover
+          ? <StorefrontCover key={JSON.stringify([appearance.cover, appearance.headline, presentation?.coverMode, presentation?.coverFocus])}
+              appearance={{ ...appearance, cover: appearance.cover }} products={products}
               onOpen={openProduct} onProducts={() => goToProducts(false)} />
-          : appearance.headline && <p className={s.headline}>{appearance.headline}</p>}
+          : appearance.headline && <p className={s.headline}>{appearance.headline}</p>)}
         {shop.description && <p className={s.description}>{shop.description}</p>}
       </div>}
       <section className={s.catalog} ref={catalog} tabIndex={-1} aria-label={savedOnly ? "Избранное" : "Товары"}>
@@ -243,8 +295,8 @@ export function DemoStorefront({ shop, products, initialTheme, appearance, previ
             onChange={setFilters} onPreferences={setPreferences} onEmpty={() => search.current?.focus()} />
           <button type="button" className={s.reset} onClick={reset}>Сбросить фильтры</button>
         </div>}
-        {visible.length > 0 ? <div className={s.grid} data-single={products.length === 1}>
-          {visible.map(({ product, matched }) => <ProductCard key={product.id} product={product} matched={matched}
+        {visible.length > 0 ? <div className={s.grid} data-single={products.length === 1} data-layout={presentation?.layout}>
+          {visible.map(({ product, matched }) => <ProductCard key={product.id} product={product} matched={matched} presentation={presentation}
             saved={favorites.ids.includes(product.id)} onSave={async () => {
               if (!favorites.ready) return;
               const remove = favorites.ids.includes(product.id);
