@@ -16,6 +16,7 @@ function darkBackground(hex: string) {
 type Props = {
   shop: Shop;
   products: Product[];
+  categoryOrder?: string[];
   appearance: Appearance;
   preview?: boolean;
   previewChange?: { target: "top" | "products" };

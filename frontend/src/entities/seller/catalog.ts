@@ -3,7 +3,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { defaultPresentation, presentationPatch, type Appearance, type ShopSettings, type StorePresentation } from "../../shared/model/appearance.ts";
 import { parsePrice } from "../../shared/lib/money.ts";
 import { productData, staleProduct } from "./product-input.ts";
-import type { Product } from "@/shared/model/product";
+import { isReservedCategory, type Product } from "../../shared/model/product.ts";
 import { copySelection } from "./product-options.ts";
 import { normalizeSettings } from "./catalog-settings.ts";
 
@@ -24,6 +24,7 @@ export const staleShop = "Данные магазина изменились. П
 export const stalePublication = "Состав витрины изменился. Проверьте товары, оформление и контакты перед публикацией.";
 export const staleCategory = "Категория изменилась. Проверьте обновления перед сохранением.";
 export const staleFeatured = "Список товаров для закрепления изменился. Проверьте товары и сохраните оформление ещё раз.";
+export const staleCategoryOrder = "Порядок или состав категорий изменился. Проверьте обновления перед сохранением.";
 
 function shopRevision(owner: string, section: string, fields: unknown[]) {
   return createHash("sha256").update(JSON.stringify([owner, section, ...fields])).digest("base64url");
@@ -53,10 +54,10 @@ function readPresentation(json: unknown): StorePresentation | undefined {
 }
 
 function validCategory(name: string) {
-  return !!name && name.length <= 48 && name.toLowerCase() !== "все";
+  return !!name && name.length <= 48 && !isReservedCategory(name);
 }
 
-const newCategoryRevision = "lower(hex(randomblob(16)))";
+const newCategoryVersion = "lower(hex(randomblob(16)))";
 
 function migrateCategories(db: DatabaseSync) {
   const columns = db.prepare("PRAGMA table_info(shop_categories)").all();
@@ -70,7 +71,7 @@ function migrateCategories(db: DatabaseSync) {
       hex(randomblob(4)) || '-' || hex(randomblob(2)) || '-4' || substr(hex(randomblob(2)),2) || '-' ||
       substr('89ab', (random() & 3) + 1, 1) || substr(hex(randomblob(2)),2) || '-' || hex(randomblob(6))
     )),
-    revision TEXT NOT NULL UNIQUE DEFAULT (${newCategoryRevision}),
+    revision TEXT NOT NULL UNIQUE DEFAULT (${newCategoryVersion}),
     PRIMARY KEY(owner,name)
   )`);
   if (columns.length) db.exec(`
@@ -137,6 +138,7 @@ export function catalog(db: DatabaseSync) {
       db.exec("ALTER TABLE listings ADD COLUMN draft INTEGER NOT NULL DEFAULT 0");
     }
     migrateCategories(db);
+    migrateCategoryOrder();
   });
 
   function published(owner: string) {
@@ -358,6 +360,56 @@ export function catalog(db: DatabaseSync) {
     return categoryRefs(owner).map(ref => ref.name);
   }
 
+  function migrateCategoryOrder() {
+    db.exec(`CREATE TABLE IF NOT EXISTS shop_category_order(
+      owner TEXT NOT NULL PRIMARY KEY REFERENCES sellers(name) ON DELETE CASCADE,
+      order_json TEXT NOT NULL CHECK(json_valid(order_json) AND json_type(order_json)='array'),
+      version TEXT NOT NULL DEFAULT (${newCategoryVersion})
+    )`);
+    const shops = db.prepare(`SELECT DISTINCT owner FROM shop_categories AS categories
+      WHERE NOT EXISTS (SELECT 1 FROM shop_category_order WHERE owner=categories.owner)`).all();
+    const insert = db.prepare("INSERT INTO shop_category_order(owner,order_json) VALUES(?,?)");
+    for (const shop of shops) {
+      const owner = String(shop.owner);
+      const products = list(owner);
+      const namesByProduct = new Map(products.map(product => [product.id, product.category]));
+      const idsByName = new Map(categoryRefs(owner).map(ref => [ref.name, ref.id]));
+      const featured = appearance(owner).presentation?.featured ?? [];
+      const names = new Set([
+        ...featured.flatMap(id => namesByProduct.get(id) ?? []),
+        ...products.map(product => product.category),
+        ...idsByName.keys(),
+      ]);
+      insert.run(owner, JSON.stringify([...names].flatMap(name => idsByName.get(name) ?? [])));
+    }
+
+    // Both product saves and the previous application can write shop_categories.
+    // Track those changes in the same transaction, including changes later undone.
+    db.exec(`
+      CREATE TRIGGER IF NOT EXISTS append_shop_category AFTER INSERT ON shop_categories BEGIN
+        INSERT INTO shop_category_order(owner,order_json) VALUES(NEW.owner,json_array(NEW.id))
+        ON CONFLICT(owner) DO UPDATE SET
+          order_json=json_insert(shop_category_order.order_json,'$[#]',NEW.id), version=${newCategoryVersion};
+      END;
+      CREATE TRIGGER IF NOT EXISTS remove_shop_category AFTER DELETE ON shop_categories BEGIN
+        UPDATE shop_category_order SET
+          order_json=(SELECT json_group_array(value ORDER BY key) FROM json_each(order_json) WHERE value<>OLD.id),
+          version=${newCategoryVersion} WHERE owner=OLD.owner;
+      END;
+      CREATE TRIGGER IF NOT EXISTS rename_shop_category AFTER UPDATE OF name ON shop_categories WHEN OLD.name<>NEW.name BEGIN
+        UPDATE shop_category_order SET version=${newCategoryVersion} WHERE owner=NEW.owner;
+      END;
+    `);
+  }
+
+  function readCategoryOrder(owner: string): { ids: string[]; revision: string } {
+    const row = db.prepare("SELECT order_json,version FROM shop_category_order WHERE owner=?").get(owner);
+    return {
+      ids: row ? JSON.parse(String(row.order_json)) : [],
+      revision: shopRevision(owner, "categoryOrder", [row?.version ?? null]),
+    };
+  }
+
   function changeListing(owner: string, id: string, expected: string | undefined, change: () => string | undefined) {
     return transaction(() => {
       if (expected !== undefined) {
@@ -368,8 +420,7 @@ export function catalog(db: DatabaseSync) {
     });
   }
 
-  function saveCategory(owner: string, previous: string, name: string, expected?: string) {
-    const old = previous.trim();
+  function saveCategory(owner: string, old: string, name: string, expected?: string) {
     const next = name.trim();
     if ((!old && !next) || (next && !validCategory(next))) return { error: "Укажите название категории до 48 символов. Название «Все» зарезервировано.", status: 400 };
     return transaction(() => {
@@ -395,11 +446,31 @@ export function catalog(db: DatabaseSync) {
       } else if (!old) {
         db.prepare("INSERT INTO shop_categories(owner,name) VALUES(?,?)").run(owner, next);
       } else {
-        db.prepare(`UPDATE shop_categories SET name=?,revision=${newCategoryRevision} WHERE owner=? AND name=?`)
+        db.prepare(`UPDATE shop_categories SET name=?,revision=${newCategoryVersion} WHERE owner=? AND name=?`)
           .run(next, owner, old);
         db.prepare(`UPDATE listings SET item=json_set(item,'$.category',?)
           WHERE owner=? AND json_extract(item,'$.category')=?`).run(next, owner, old);
       }
+    });
+  }
+
+  function saveCategoryOrder(owner: string, ids: string[], expected: string) {
+    return transaction(() => {
+      if (!db.prepare("SELECT 1 FROM sellers WHERE name=?").get(owner)) {
+        return { error: "Магазин не найден.", status: 400 as const };
+      }
+      const current = readCategoryOrder(owner);
+      if (expected !== current.revision) {
+        return { error: staleCategoryOrder, status: 409 as const, catalog: readEditor(owner) };
+      }
+      const refs = categoryRefs(owner);
+      const requested = new Set(ids);
+      if (ids.length !== refs.length || requested.size !== ids.length || refs.some(ref => !requested.has(ref.id))) {
+        return { error: "Укажите все категории магазина по одному разу.", status: 400 as const };
+      }
+      if (ids.length === current.ids.length && ids.every((id, index) => id === current.ids[index])) return;
+      db.prepare(`UPDATE shop_category_order SET order_json=?,version=${newCategoryVersion} WHERE owner=?`)
+        .run(JSON.stringify(ids), owner);
     });
   }
 
@@ -435,17 +506,22 @@ export function catalog(db: DatabaseSync) {
     const appearanceToken = designRevision(owner, design, version);
     const settingsToken = infoRevision(owner, info);
     const ready = items.filter(item => !item.draft && !item.archived);
+    const order = readCategoryOrder(owner);
     const revisions = {
       appearance: appearanceToken,
       settings: settingsToken,
-      publish: shopRevision(owner, "publish", [open, appearanceToken, settingsToken, ready.map(item => item.revision)]),
+      categoryOrder: order.revision,
+      publish: shopRevision(owner, "publish", [open, appearanceToken, settingsToken, order.revision, ready.map(item => item.revision)]),
     };
     const refs = categoryRefs(owner);
-    return { items, published: open, appearance: design, settings: info, categories: refs.map(ref => ref.name), categoryRefs: refs, revisions };
+    return {
+      items, published: open, appearance: design, settings: info,
+      categories: refs.map(ref => ref.name), categoryRefs: refs, categoryOrderIds: order.ids, revisions,
+    };
   }
 
   return {
-    list, published, save, appearance, saveAppearance, categories, saveCategory, settings, saveSettings,
+    list, published, save, appearance, saveAppearance, categories, saveCategory, saveCategoryOrder, settings, saveSettings,
     editorItems(owner: string) { return list(owner, true, true); },
     editorSnapshot(owner: string) { return transaction(() => readEditor(owner), "BEGIN"); },
     storefrontSnapshot(owner: string, asOwner: boolean) {
@@ -454,6 +530,12 @@ export function catalog(db: DatabaseSync) {
         if (!open && !asOwner) return;
         const products = list(owner);
         const style = appearance(owner);
+        const visibleNames = new Set(products.map(product => product.category));
+        const namesById = new Map(categoryRefs(owner).map(ref => [ref.id, ref.name]));
+        const categoryOrder = readCategoryOrder(owner).ids.flatMap(id => {
+          const name = namesById.get(id);
+          return name && visibleNames.has(name) && !isReservedCategory(name) ? [name] : [];
+        });
         if (style.presentation) {
           const visibleIds = new Set(products.map(product => product.id));
           style.presentation.featured = style.presentation.featured.filter(id => visibleIds.has(id));
@@ -462,7 +544,7 @@ export function catalog(db: DatabaseSync) {
             delete style.headline;
           }
         }
-        return { published: open, products, appearance: style, settings: settings(owner) };
+        return { published: open, products, appearance: style, settings: settings(owner), categoryOrder };
       }, "BEGIN");
     },
     checkoutSnapshot(owner: string) {

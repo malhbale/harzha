@@ -7,6 +7,7 @@ const shop = { published: false, activeCount: 1, editing: false, dirty: { design
 test("publishing guides the seller to a ready item, then to unsaved storefront fields", () => {
   const dirty = { design: true, settings: true };
   assert.equal(publicationBlocker({ ...shop, activeCount: 0, dirty })?.section, "inventory");
+  assert.equal(publicationBlocker({ ...shop, dirty: { ...dirty, categories: true } })?.section, "categories");
   assert.equal(publicationBlocker({ ...shop, dirty })?.section, "design");
   assert.equal(publicationBlocker({ ...shop, dirty: { ...dirty, design: false } })?.section, "settings");
   assert.equal(publicationBlocker(shop), undefined);

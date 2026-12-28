@@ -17,6 +17,7 @@ export async function POST(request: Request) {
   if (!owner) return fail("Сессия истекла. Войдите снова.", 401);
   const form = await readCatalogForm(request);
   if (typeof form === "string") return fail(form);
+  if (form.getAll("action").length !== 1) return fail("Укажите одно действие.");
   // An old dashboard may still be open after signing into another shop.
   // Never take the owner from the form, even when the names match.
   if (form.has("expectedOwner") && form.get("expectedOwner") !== owner) {
@@ -101,12 +102,28 @@ export async function POST(request: Request) {
       error = catalog.save(owner, form, photo, gallery);
       break;
     }
+    case "categoryOrder": {
+      if (form.getAll("expectedOwner").length !== 1) return fail("Проверьте профиль магазина.", 409);
+      const raw = form.get("categoryOrderIds");
+      const message = "Проверьте порядок категорий.";
+      if (!revision || typeof raw !== "string" || form.getAll("categoryOrderIds").length !== 1) return fail(message);
+      let ids: unknown;
+      try { ids = JSON.parse(raw); } catch { return fail(message); }
+      if (!Array.isArray(ids) || ids.some(id => typeof id !== "string" || !id)) return fail(message);
+      const result = catalog.saveCategoryOrder(owner, ids, revision);
+      if (result && "catalog" in result) {
+        return Response.json({ error: result.error, catalog: result.catalog }, { status: result.status });
+      }
+      if (result) return fail(result.error, result.status);
+      break;
+    }
     case "category": {
       const previous = form.get("previous") ?? "";
       const name = form.get("name");
       if (typeof previous !== "string" || typeof name !== "string" ||
           form.getAll("previous").length > 1 || form.getAll("name").length !== 1) return fail("Проверьте название категории.");
-      const result = catalog.saveCategory(owner, previous, name, previous.trim() ? categoryRevision : undefined);
+      // Legacy names can include surrounding spaces. Only an empty key creates a category.
+      const result = catalog.saveCategory(owner, previous, name, previous === "" ? undefined : categoryRevision);
       if (result && "catalog" in result) {
         return Response.json({ error: result.error, catalog: result.catalog }, { status: result.status });
       }

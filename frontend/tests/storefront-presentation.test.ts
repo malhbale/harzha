@@ -3,7 +3,35 @@ import test from "node:test";
 import { showcaseProducts } from "../src/entities/product/model/demo.ts";
 import { defaultPresentation, presentationPatch, readPresentationPatch } from "../src/shared/model/appearance.ts";
 import { catalogMatches } from "../src/widgets/storefront/model/filter.ts";
-import { featuredFirst } from "../src/widgets/storefront/model/presentation.ts";
+import { catalogCategories, featuredFirst } from "../src/widgets/storefront/model/presentation.ts";
+
+test("category tabs follow the shop order even after featuring products or changing price order", () => {
+  const order = ["Техника", "Одежда", "Книги", "Кофе", "Дом"];
+  const items = featuredFirst(showcaseProducts, ["cup", "book", "coffee"]);
+  assert.equal(items[0].category, "Дом");
+  assert.deepEqual(catalogCategories(items, order), order);
+  assert.deepEqual(catalogCategories([...items].reverse(), order), order);
+  assert.deepEqual(catalogCategories(showcaseProducts), ["Кофе", "Книги", "Дом", "Техника", "Одежда"]);
+});
+
+test("the category rail omits empty categories and appends missing names without dropping products", () => {
+  const products = ["Кофе", "Кофе", "Керамика", "Чай", "чай"].map(category => ({ category }));
+  const order = ["Скрытая", "Чай", "Керамика", "Керамика"];
+  assert.deepEqual(catalogCategories(products, order), ["Чай", "Керамика", "Кофе", "чай"]);
+  assert.deepEqual(catalogCategories([], order), []);
+  assert.deepEqual(order, ["Скрытая", "Чай", "Керамика", "Керамика"]);
+});
+
+test("legacy categories named like the all-products tab never duplicate it or hide their products", () => {
+  const books = showcaseProducts.find(item => item.category === "Книги")!;
+  const legacy = ["Все", "все", "ВСЕ"].map((category, i) => ({ ...books, id: "legacy-" + i, category }));
+  const products = [...legacy, ...showcaseProducts];
+  const visible = catalogCategories(showcaseProducts);
+  assert.deepEqual(catalogCategories(products), visible);
+  assert.deepEqual(catalogCategories(products, ["ВСЕ", ...visible, "Все"]), visible);
+  assert.deepEqual(catalogCategories(legacy), []);
+  assert.deepEqual(catalogMatches(products, null, "", {}).map(({ product }) => product.id), products.map(item => item.id));
+});
 
 test("presentation accepts partial updates and rejects unsupported settings, unsafe strings and invalid lists", () => {
   assert.deepEqual(presentationPatch({}), {});

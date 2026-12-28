@@ -37,6 +37,7 @@ const examples = showcaseProducts.slice(0, 4);
 type Props = AppearanceSaveProps & {
   owner: string;
   products: Product[];
+  categoryOrder: string[];
   saved: Appearance;
   settings: ShopSettings;
   send: Send;
@@ -86,7 +87,8 @@ function useImage(saved?: string) {
 }
 
 export function Designer({
-  active, owner, products, saved, settings, published, hasConflict, onResolve, afterSave, send, busy, saving, error, setDirty, clearError,
+  active, owner, products, categoryOrder, saved, settings, published, hasConflict, onResolve, afterSave,
+  send, busy, saving, error, setDirty, clearError,
 }: Props) {
   const cover = useImage(saved.cover);
   const logo = useImage(saved.logo);
@@ -373,6 +375,7 @@ export function Designer({
             <span ref={pulse} className={styles.previewPulse} aria-hidden="true" data-accent-sample={accent} />
             <div className={styles.screen} tabIndex={0} role="region" aria-label="Прокручиваемая витрина">
               <Storefront key={products.length ? "shop" : "examples"} preview previewChange={previewChange}
+                categoryOrder={products.length ? categoryOrder : undefined}
                 shop={sellerShop(owner, settings)} products={products.length ? products : examples}
                 appearance={{ cover: cover.src, logo: logo.src, headline: headline.trim(), background, accent, presentation }} />
             </div>

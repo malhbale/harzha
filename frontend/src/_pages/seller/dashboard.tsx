@@ -32,10 +32,12 @@ type Catalog = {
   appearance: Appearance;
   categories: string[];
   categoryRefs: CategoryRef[];
+  categoryOrderIds: string[];
   settings: ShopSettings;
-  revisions: Record<"appearance" | "settings" | "publish", string>;
+  revisions: Record<"appearance" | "settings" | "publish" | "categoryOrder", string>;
 };
-type Action = "draft" | "stock" | "duplicate" | "publish" | "archive" | "delete" | "save" | "appearance" | "category" | "settings";
+type Action = "draft" | "stock" | "duplicate" | "publish" | "archive" | "delete" | "save" |
+  "appearance" | "category" | "categoryOrder" | "settings";
 export type Send = (action: Action, form?: FormData, id?: string, on?: boolean) => Promise<boolean>;
 
 const sections = {
@@ -135,7 +137,8 @@ function useEditorBase<T>(saved: T, revision: string) {
 }
 
 export function Dashboard({ owner, initial }: { owner: string; initial: Catalog }) {
-  const [{ items, published, appearance, categories, categoryRefs, settings, revisions }, setCatalog] = useState(initial);
+  const [catalog, setCatalog] = useState(initial);
+  const { items, published, appearance, categories, categoryRefs, categoryOrderIds, settings, revisions } = catalog;
   const [section, setSection] = useState<Section>("overview");
   const { shell, collapsed, toggle } = useNavigationLayout(owner);
   const [visited, setVisited] = useState<Section[]>([]);
@@ -167,6 +170,8 @@ export function Dashboard({ owner, initial }: { owner: string; initial: Catalog 
   const lastSection = useRef(section);
   const router = useRouter();
   const active = items.filter(item => matches(item, "live"));
+  const categoryNames = new Map(categoryRefs.map(entry => [entry.id, entry.name]));
+  const categoryOrder = categoryOrderIds.flatMap(id => categoryNames.get(id) ?? []);
   const alerts = items.filter(item => matches(item, "out"));
   const contacts = !!(settings.whatsappPhone || settings.telegramUsername);
   const listing = section === "overview" || section === "inventory";
@@ -469,11 +474,14 @@ export function Dashboard({ owner, initial }: { owner: string; initial: Catalog 
         </div>
         {visited.includes("categories") && <div hidden={section !== "categories"}>
           <Categories active={section === "categories"} categories={categoryRefs} editingProduct={editing}
+            orderIds={categoryOrderIds} orderRevision={revisions.categoryOrder} published={published}
+            savingOrder={pending === "categoryOrder"} orderError={errorFor("categoryOrder")}
             openProducts={fromCategory} items={items} send={send} busy={busy} saving={pending === "category"}
             error={errorFor("category")} clearError={clearError} setDirty={setCategoryDirty} />
         </div>}
         {visited.includes("design") && <div hidden={section !== "design"}>
-          <Designer active={section === "design"} owner={owner} products={active} settings={settings} send={send} busy={busy}
+          <Designer active={section === "design"} owner={owner} products={active} categoryOrder={categoryOrder}
+            settings={settings} send={send} busy={busy}
             {...designBase} published={published} afterSave={continuePublication}
             saving={pending === "appearance"} error={errorFor("appearance")} clearError={clearError} />
         </div>}

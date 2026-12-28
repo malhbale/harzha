@@ -1,10 +1,14 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { Listing } from "@/entities/seller";
+import { isReservedCategory } from "@/shared/model/product";
 import { Feedback } from "@/shared/ui/feedback";
 import { Icon } from "@/shared/ui/icon";
+import { CategoryOrder } from "./category-order";
+import { reconcileCategoryOrder, visibleCategoryCounts } from "./category-order-model";
 import type { Send } from "./dashboard";
 import type { CategoryRef, CategoryRequest } from "./product-form";
 import styles from "./dashboard.module.css";
+import orderStyles from "./category-order.module.css";
 
 type Props = {
   active: boolean;
@@ -18,6 +22,11 @@ type Props = {
   error?: string;
   clearError: () => void;
   setDirty: (dirty: boolean) => void;
+  orderIds: string[];
+  orderRevision: string;
+  orderError?: string;
+  savingOrder: boolean;
+  published: boolean;
 };
 
 type Edit = CategoryRef & ({ kind: "rename"; value: string; missing?: boolean } | { kind: "remove" });
@@ -28,7 +37,8 @@ function itemCount(count: number) {
   return `${count} ${plural === "one" ? "товар" : plural === "few" ? "товара" : "товаров"}`;
 }
 
-export function Categories({ active, categories, items, send, busy, saving, error, clearError, setDirty, editingProduct, openProducts }: Props) {
+export function Categories({ active, categories, items, send, busy, saving, error, clearError, setDirty,
+  editingProduct, openProducts, orderIds, orderRevision, orderError, savingOrder, published }: Props) {
   const [name, setName] = useState("");
   const [query, setQuery] = useState("");
   const [created, setCreated] = useState<string>();
@@ -36,6 +46,9 @@ export function Categories({ active, categories, items, send, busy, saving, erro
   const [target, setTarget] = useState<string>();
   const [success, setSuccess] = useState<string>();
   const [unavailableRemoval, setUnavailableRemoval] = useState<string>();
+  const [orderOpen, setOrderOpen] = useState(false);
+  const [orderDirty, setOrderDirty] = useState(false);
+  const [orderSuccess, setOrderSuccess] = useState(false);
   const management = useRef<HTMLDivElement>(null);
   const createInput = useRef<HTMLInputElement>(null);
   const searchInput = useRef<HTMLInputElement>(null);
@@ -43,6 +56,8 @@ export function Categories({ active, categories, items, send, busy, saving, erro
   const createSubmit = useRef<HTMLButtonElement>(null);
   const renameSubmit = useRef<HTMLButtonElement>(null);
   const opener = useRef<HTMLButtonElement>(null);
+  const orderOpener = useRef<HTMLButtonElement>(null);
+  const listHeading = useRef<HTMLHeadingElement>(null);
   const renameNotice = useRef<HTMLParagraphElement>(null);
   const removalNotice = useRef<HTMLParagraphElement>(null);
   const missing = Boolean(edit && !categories.some(category => category.revision === edit.revision) && !(saving && target === edit.name));
@@ -50,7 +65,7 @@ export function Categories({ active, categories, items, send, busy, saving, erro
   const missingRenameName = missingRename?.name;
   const missingRemoval = edit?.kind === "remove" && missing ? edit.name : unavailableRemoval;
   const hasEdit = Boolean(edit && (edit.kind === "rename" || !missing));
-  const dirty = Boolean(name) || (edit?.kind === "rename" && edit.value !== edit.name);
+  const dirty = Boolean(name) || (edit?.kind === "rename" && edit.value !== edit.name) || orderDirty;
   useEffect(() => { setDirty(dirty); }, [dirty, setDirty]);
   useEffect(() => {
     const action = document.activeElement;
@@ -99,14 +114,39 @@ export function Categories({ active, categories, items, send, busy, saving, erro
     counts.set(item.category, (counts.get(item.category) ?? 0) + 1);
     if (item.archived) archived.set(item.category, (archived.get(item.category) ?? 0) + 1);
   }
-  const shown = categories.filter(category => category.name.toLowerCase().includes(query.trim().toLowerCase()));
+  const byId = new Map(categories.map(category => [category.id, category]));
+  const savedOrder = reconcileCategoryOrder(orderIds, [...byId.keys()]);
+  const normalizedQuery = query.trim().toLowerCase();
+  const shown = savedOrder.flatMap(id => {
+    const category = byId.get(id);
+    return category?.name.toLowerCase().includes(normalizedQuery) ? [category] : [];
+  });
   const recentlyCreated = created && categories.find(category => category.name === created);
 
   function clearMessages() {
     clearError();
     setCreated(undefined);
     setSuccess(undefined);
+    setOrderSuccess(false);
     setUnavailableRemoval(undefined);
+  }
+
+  function closeOrder() {
+    clearError();
+    setOrderOpen(false);
+    setOrderDirty(false);
+    requestAnimationFrame(() => {
+      if (!orderOpener.current && active && !document.querySelector("dialog[open]")) listHeading.current?.focus();
+    });
+  }
+
+  async function saveOrder(ids: string[], baseRevision: string) {
+    const form = new FormData();
+    form.set("revision", baseRevision);
+    form.set("categoryOrderIds", JSON.stringify(ids));
+    if (!await send("categoryOrder", form)) return;
+    closeOrder();
+    setOrderSuccess(true);
   }
 
   function cancelEdit() {
@@ -190,9 +230,19 @@ export function Categories({ active, categories, items, send, busy, saving, erro
     </section>
     <section className={styles.panel} aria-labelledby="category-list">
       <div className={styles.panelHeading}>
-        <h2 id="category-list">Категории магазина</h2>
+        <div className={orderStyles.heading}>
+          <h2 id="category-list" ref={listHeading} tabIndex={-1}>Категории магазина</h2>
+          {categories.length >= 2 && !hasEdit && <button ref={orderOpener} type="button" className="secondary-button"
+            aria-haspopup="dialog" disabled={busy} onClick={event => {
+              clearMessages();
+              event.currentTarget.focus();
+              setOrderOpen(true);
+            }}>Порядок на витрине</button>}
+        </div>
         {counts.size > 0 && <p className={styles.muted}>Удалить можно только пустую категорию. Товары в архиве тоже учитываются.</p>}
       </div>
+      {orderSuccess && <Feedback success={published ? "Порядок категорий сохранён."
+        : "Порядок категорий сохранён. Витрина пока скрыта."} />}
       {(categories.length > 5 || query) && <label className={`control ${styles.categorySearch}`}>
         <Icon name="search" size={18} />
         <input ref={searchInput} type="search" value={query} onChange={event => setQuery(event.target.value)} disabled={busy || hasEdit}
@@ -229,6 +279,9 @@ export function Categories({ active, categories, items, send, busy, saving, erro
                   aria-label={`Открыть товары категории «${category}»`} onClick={() => openProducts({ name: category, create: false })}>
                   {itemCount(count)}{archive > 0 && ` · в архиве ${archive}`} <Icon name="right" size={16} />
                 </button> : <p className={styles.muted}>{itemCount(count)}{archive > 0 && ` · в архиве ${archive}`}</p>}
+                {isReservedCategory(category) && <p className={styles.muted}>
+                  Название зарезервировано для общей вкладки «Все». Переименуйте эту категорию.
+                </p>}
               </div>
               <div className={styles.actions}>
                 {!editingProduct && <button type="button" className="option" disabled={busy || hasEdit}
@@ -296,5 +349,8 @@ export function Categories({ active, categories, items, send, busy, saving, erro
         }}>Сбросить поиск</button>
       </div> : <p className={styles.muted}>Категорий пока нет. Добавьте первую, чтобы сгруппировать товары.</p>}
     </section>
+    {orderOpen && <CategoryOrder categories={categories} visible={visibleCategoryCounts(items)} counts={counts} published={published}
+      savedIds={savedOrder} revision={orderRevision} busy={busy} saving={savingOrder} error={orderError}
+      setDirty={setOrderDirty} clearError={clearError} close={closeOrder} save={saveOrder} />}
   </div>;
 }

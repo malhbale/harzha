@@ -1,4 +1,5 @@
 import { parsePrice } from "../../shared/lib/money.ts";
+import { isReservedCategory } from "../../shared/model/product.ts";
 
 export type CategoryRef = { id: string; name: string; revision: string };
 export type CategoryChange = { previous: string; name: string; revision: string; next?: CategoryRef };
@@ -17,7 +18,7 @@ export function categoryStatus({ selected, create, custom }: CategoryDraft, cate
   if (create) {
     const key = custom.trim().toLowerCase();
     const duplicate = categories.find(category => category.name.toLowerCase() === key);
-    const error = key === "все" ? "Название «Все» занято фильтром витрины."
+    const error = isReservedCategory(key) ? "Название «Все» занято фильтром витрины."
       : duplicate ? "Такая категория уже есть."
       : !key && checked ? "Введите название категории." : undefined;
     return { error, duplicate };

@@ -19,6 +19,7 @@ import s from "./demo-storefront.module.css";
 interface Props {
   shop: Shop;
   products: Product[];
+  categoryOrder?: string[];
   initialTheme?: "light" | "dark";
   appearance?: Appearance;
   preview?: boolean;
@@ -49,7 +50,8 @@ function previewHeader(bar: HTMLElement | null) {
   return [bar, bar?.parentElement].find(element => element && getComputedStyle(element).position === "sticky");
 }
 
-export function DemoStorefront({ shop, products, initialTheme, appearance, preview = false, previewChange, unpublished = false }: Props) {
+export function DemoStorefront({ shop, products, categoryOrder, initialTheme, appearance, preview = false, previewChange,
+  unpublished = false }: Props) {
   const demo = !appearance;
   const presentation = appearance?.presentation;
   const announcement = presentation?.announcement.trim();
@@ -61,7 +63,7 @@ export function DemoStorefront({ shop, products, initialTheme, appearance, previ
     facets, filters, setFilters, query, setQuery, hasCriteria, resetFilters, countMatches,
     filtered, selected, preferredId, panel, notice, externalCartChanged, acknowledgeCart,
     openProduct, openCart, closePanel, add, quickAdd,
-  } = useStorefront(shop, products, isolated);
+  } = useStorefront(shop, products, isolated, categoryOrder);
   const favorites = useFavorites(shop.slug, !isolated);
   const [alternate, setAlternate] = useState(false);
   const [systemTheme, setSystemTheme] = useState<"light" | "dark">();
@@ -80,10 +82,26 @@ export function DemoStorefront({ shop, products, initialTheme, appearance, previ
   const topBar = useRef<HTMLDivElement>(null);
   const search = useRef<HTMLInputElement>(null);
   const catalog = useRef<HTMLElement>(null);
+  const categoryRail = useRef<HTMLDivElement>(null);
   const desktopFavorite = useRef<HTMLButtonElement>(null);
   const compactMenu = useRef<HTMLDivElement>(null);
   const favoriteTab = useRef<HTMLButtonElement>(null);
   const cartUpdate = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const rail = categoryRail.current;
+    if (!rail) return;
+    function reveal() {
+      if (!rail || rail.scrollWidth <= rail.clientWidth) return;
+      const focused = document.activeElement;
+      const button = focused instanceof HTMLButtonElement && rail.contains(focused)
+        ? focused : rail.querySelector<HTMLButtonElement>('[aria-pressed="true"]');
+      if (button) revealCategory(button);
+    }
+    const observer = new ResizeObserver(reveal);
+    observer.observe(rail);
+    reveal();
+    return () => observer.disconnect();
+  }, [categories, category, savedOnly]);
   useLayoutEffect(() => {
     if (!preview || !previewChange) return;
     // Reveal the part being edited, without scrolling the surrounding seller
@@ -283,7 +301,7 @@ export function DemoStorefront({ shop, products, initialTheme, appearance, previ
               <span className={s.countNumber} aria-hidden="true">{visible.length}</span>
             </span>
           </div>
-          {!savedOnly && categories.length > 1 && <div className={s.categories} role="group" aria-label="Категории товаров">
+          {!savedOnly && categories.length > 1 && <div ref={categoryRail} className={s.categories} role="group" aria-label="Категории товаров">
             {[null, ...categories].map(name => <button key={name === null ? "all" : `category:${name}`}
               type="button" aria-pressed={name === category} aria-label={name ?? "Все категории"}
               onFocus={event => revealCategory(event.currentTarget)} onClick={() => setCategory(name)}>{name ?? "Все"}</button>)}

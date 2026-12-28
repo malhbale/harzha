@@ -6,8 +6,9 @@ import {
 } from "./filter";
 import { useCart } from "@/entities/cart";
 import { normalizeText } from "@/shared/model/product";
+import { catalogCategories } from "./presentation";
 
-export function useStorefront(shop: Shop, products: Product[], preview = false) {
+export function useStorefront(shop: Shop, products: Product[], preview = false, categoryOrder?: string[]) {
   const cart = useCart(shop.slug, !preview);
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
   const [query, setQuery] = useState("");
@@ -24,7 +25,7 @@ export function useStorefront(shop: Shop, products: Product[], preview = false) 
     const timer = window.setTimeout(() => setNotice(null), 2400);
     return () => window.clearTimeout(timer);
   }, [notice]);
-  const categories = [...new Set(products.map((product) => product.category))];
+  const categories = useMemo(() => catalogCategories(products, categoryOrder), [products, categoryOrder]);
   const category = selectedCategory !== null && categories.includes(selectedCategory) ? selectedCategory : null;
   const facets = useMemo(() => catalogFacets(products, category), [products, category]);
   const filters = useMemo(() => retainCatalogFilters(selectedFilters, facets), [selectedFilters, facets]);

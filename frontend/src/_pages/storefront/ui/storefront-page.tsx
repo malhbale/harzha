@@ -11,11 +11,11 @@ export async function StorefrontPage({ params }: { params: Promise<{ shopSlug: s
     const owner = await currentShop() === shopSlug;
     const snapshot = store().catalog.storefrontSnapshot(shopSlug, owner);
     if (!snapshot) notFound();
-    const { published, settings, appearance, products } = snapshot;
+    const { published, settings, appearance, products, categoryOrder } = snapshot;
     return <>
       {owner && <header className="home-shell home-header"><Link href="/dashboard">← В кабинет</Link>{published ? "Опубликовано" : "Черновик"}</header>}
       <Storefront key={shopSlug} shop={sellerShop(shopSlug, settings)} unpublished={!published}
-        products={products} appearance={appearance} />
+        products={products} appearance={appearance} categoryOrder={categoryOrder} />
     </>;
   }
   return <DemoPage />;

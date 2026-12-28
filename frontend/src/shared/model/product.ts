@@ -45,6 +45,9 @@ export interface Product {
 export const normalizeText = (raw: string) => raw.normalize("NFC").trim().replace(/\s+/gu, " ");
 export const propertyKey = (raw: string) => normalizeText(raw).toLocaleLowerCase("ru");
 
+// Older shops can still have products under the built-in all-products tab.
+export const isReservedCategory = (name: string) => name.trim().toLowerCase() === "все";
+
 // A free-form value can include its own unit. Ignore spacing before the
 // suffix, but never fold the prefix of 10 мВт into 10 МВт.
 export function valueKey(raw: string) {

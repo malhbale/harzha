@@ -1,4 +1,12 @@
-import type { Product } from "@/shared/model/product";
+import { isReservedCategory, type Product } from "../../../shared/model/product.ts";
+
+// Only tabs that have products belong in the picker. A partial ordering
+// must never make a product unreachable, including in the sample preview.
+export function catalogCategories(products: readonly Pick<Product, "category">[], order: readonly string[] = []) {
+  const remaining = new Set(products.map(product => product.category));
+  const ordered = order.filter(name => remaining.delete(name));
+  return [...ordered, ...remaining].filter(name => !isReservedCategory(name));
+}
 
 // Keep the seller's order as the default. Explicit customer sorting is
 // applied to the filtered result and uses the selected variants' prices.
