@@ -1,6 +1,7 @@
 import { revalidatePath } from "next/cache";
 import { currentShop, staleCategory, staleFeatured, staleProduct, stalePublication, staleShop, store } from "@/entities/seller";
 import { readPresentationPatch, type StorePresentation } from "@/shared/model/appearance";
+import { readCategoryMove } from "@/shared/model/category-move";
 import { readCatalogForm, readGallery, readImage } from "./upload";
 
 const fail = (error: string, status = 400) => Response.json({ error }, { status });
@@ -101,6 +102,21 @@ export async function POST(request: Request) {
       if (typeof gallery === "string") return fail(gallery);
       error = catalog.save(owner, form, photo, gallery);
       break;
+    }
+    case "moveCategory": {
+      if (form.getAll("expectedOwner").length !== 1) return fail("Проверьте профиль магазина.", 409);
+      const raw = form.get("move");
+      const message = "Проверьте выбор товаров и категорию назначения.";
+      if (typeof raw !== "string" || form.getAll("move").length !== 1 ||
+          Array.from(form.keys()).some(key => !["move", "expectedOwner", "action"].includes(key))) return fail(message);
+      const selection = readCategoryMove(raw);
+      if (!selection) return fail(message);
+      const { status, ...body } = catalog.moveCategory(owner, selection);
+      if (status === 200) {
+        revalidatePath("/dashboard");
+        revalidatePath("/" + owner);
+      }
+      return Response.json(body, { status });
     }
     case "categoryOrder": {
       if (form.getAll("expectedOwner").length !== 1) return fail("Проверьте профиль магазина.", 409);

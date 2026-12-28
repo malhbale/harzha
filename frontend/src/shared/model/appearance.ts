@@ -1,3 +1,5 @@
+import { jsonFieldCount } from "../lib/json-fields.ts";
+
 export type Accent = "coral" | "olive";
 
 export type StorePresentation = {
@@ -29,22 +31,12 @@ function oneOf<T extends string>(value: unknown, choices: readonly T[]): value i
 export const MAX_PINNED_PRODUCTS = 3;
 export const MAX_ANNOUNCEMENT_LENGTH = 100;
 
-// JSON.parse keeps the last value of a repeated name. The accepted format
-// is flat (the only collection is a list of IDs), so each unquoted colon
-// must correspond to one distinct validated field, including escaped names.
 export function readPresentationPatch(raw: string): Partial<StorePresentation> | undefined {
   if (new TextEncoder().encode(raw).length > 4096) return;
   let patch: Partial<StorePresentation> | undefined;
   try { patch = presentationPatch(JSON.parse(raw)); } catch { return; }
   if (!patch) return;
-  let quoted = false;
-  let fields = 0;
-  for (let i = 0; i < raw.length; i++) {
-    if (quoted && raw[i] === "\\") i++;
-    else if (raw[i] === '"') quoted = !quoted;
-    else if (!quoted && raw[i] === ":") fields++;
-  }
-  return fields === Object.keys(patch).length ? patch : undefined;
+  return jsonFieldCount(raw) === Object.keys(patch).length ? patch : undefined;
 }
 
 export function presentationPatch(input: unknown): Partial<StorePresentation> | undefined {

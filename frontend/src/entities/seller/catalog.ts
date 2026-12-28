@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { defaultPresentation, presentationPatch, type Appearance, type ShopSettings, type StorePresentation } from "../../shared/model/appearance.ts";
+import { MAX_CATEGORY_MOVE, validMoveText, type CategoryMove } from "../../shared/model/category-move.ts";
 import { parsePrice } from "../../shared/lib/money.ts";
 import { productData, staleProduct } from "./product-input.ts";
 import { isReservedCategory, type Product } from "../../shared/model/product.ts";
@@ -10,14 +11,14 @@ import { normalizeSettings } from "./catalog-settings.ts";
 type StoredProduct = Product & { automaticPrice?: true };
 export type Listing = StoredProduct & { archived: boolean; draft: boolean; revision?: string };
 
-// Use the same projection on open and save. No write or backfill is needed
-// for existing listings. Replacing a photo also changes its identifier.
-const listingColumns = `item, archived, draft,
+const listingColumns = `item, archived, draft, edit_version,
   (SELECT json_group_array(photoId ORDER BY rowid) FROM listing_images WHERE listingId=listings.id) AS gallery`;
 
 function revision(row: Record<string, unknown>) {
-  const content = JSON.stringify([row.item, row.archived, row.draft, row.gallery]);
-  return createHash("sha256").update(content).digest("base64url");
+  const fields = [row.item, row.archived, row.draft, row.gallery];
+  // Keep the existing token until the first edit, including after migration.
+  if (row.edit_version !== null) fields.push(row.edit_version);
+  return createHash("sha256").update(JSON.stringify(fields)).digest("base64url");
 }
 
 export const staleShop = "Данные магазина изменились. Проверьте обновления перед сохранением.";
@@ -113,7 +114,7 @@ export function catalog(db: DatabaseSync) {
       CREATE TABLE IF NOT EXISTS listings(
         id TEXT PRIMARY KEY, owner TEXT NOT NULL REFERENCES sellers(name) ON DELETE CASCADE,
         item TEXT NOT NULL, archived INTEGER NOT NULL DEFAULT 0, draft INTEGER NOT NULL DEFAULT 0,
-        photoId TEXT UNIQUE NOT NULL, photo BLOB NOT NULL
+        photoId TEXT UNIQUE NOT NULL, photo BLOB NOT NULL, edit_version INTEGER
       );
       CREATE INDEX IF NOT EXISTS by_owner ON listings(owner,archived);
       CREATE TABLE IF NOT EXISTS listing_images(
@@ -134,9 +135,14 @@ export function catalog(db: DatabaseSync) {
       db.exec("ALTER TABLE shop_appearance ADD COLUMN presentation TEXT CHECK(presentation IS NULL OR json_valid(presentation))");
     }
     if (!appearanceColumns.has("appearance_revision")) db.exec("ALTER TABLE shop_appearance ADD COLUMN appearance_revision TEXT");
-    if (!db.prepare("PRAGMA table_info(listings)").all().some(column => column.name === "draft")) {
-      db.exec("ALTER TABLE listings ADD COLUMN draft INTEGER NOT NULL DEFAULT 0");
-    }
+    const listingFields = new Set(db.prepare("PRAGMA table_info(listings)").all().map(row => row.name));
+    if (!listingFields.has("draft")) db.exec("ALTER TABLE listings ADD COLUMN draft INTEGER NOT NULL DEFAULT 0");
+    if (!listingFields.has("edit_version")) db.exec("ALTER TABLE listings ADD COLUMN edit_version INTEGER");
+    // Older writers also update item when saving only the gallery.
+    db.exec(`CREATE TRIGGER IF NOT EXISTS bump_listing_edit_version AFTER UPDATE OF item,archived,draft,photoId ON listings
+      BEGIN
+        UPDATE listings SET edit_version=coalesce(OLD.edit_version,0)+1 WHERE id=NEW.id;
+      END`);
     migrateCategories(db);
     migrateCategoryOrder();
   });
@@ -329,7 +335,7 @@ export function catalog(db: DatabaseSync) {
       if (!id) {
         db.prepare("INSERT INTO listings(id,owner,item,draft,photoId,photo) VALUES(?,?,?,?,?,?)")
           .run(item.id, owner, json, isDraft, photoId, photo!);
-      } else {
+      } else if (json !== previous?.item || isDraft !== previous?.draft || photoId !== null || removed.length || gallery.length) {
         db.prepare(`UPDATE listings SET item=?,draft=?,photoId=coalesce(?,photoId),photo=coalesce(?,photo)
           WHERE owner=? AND id=?`).run(json, isDraft, photoId, photo ?? null, owner, id);
       }
@@ -474,6 +480,55 @@ export function catalog(db: DatabaseSync) {
     });
   }
 
+  function moveCategory(owner: string, { items, destination }: CategoryMove) {
+    if (items.length < 1 || items.length > MAX_CATEGORY_MOVE || new Set(items.map(item => item.id)).size !== items.length) {
+      return { status: 400 as const, error: `Выберите от 1 до ${MAX_CATEGORY_MOVE} разных товаров.` };
+    }
+
+    return transaction(() => {
+      const conflict = (error: string) => ({ status: 409 as const, error, catalog: readEditor(owner) });
+      const find = db.prepare(`SELECT ${listingColumns}, json_extract(item,'$.category') AS category
+        FROM listings WHERE owner=? AND id=?`);
+      const selection = [];
+      for (const item of items) {
+        const row = find.get(owner, item.id);
+        if (!row || revision(row) !== item.revision) {
+          return conflict("Один из выбранных товаров изменился или недоступен. Проверьте список перед переносом.");
+        }
+        selection.push({ id: item.id, category: row.category });
+      }
+
+      const refs = categoryRefs(owner);
+      let name: string;
+      if (destination.kind === "existing") {
+        const ref = refs.find(ref => ref.id === destination.id);
+        if (!ref || ref.revision !== destination.revision) return conflict(staleCategory);
+        if (isReservedCategory(ref.name)) return { status: 400 as const, error: "Выберите другую категорию." };
+        name = ref.name;
+      } else {
+        name = validMoveText(destination.name) ? destination.name.trim() : "";
+        if (!validCategory(name)) {
+          return { status: 400 as const, error: "Укажите название категории до 48 символов. Название «Все» зарезервировано." };
+        }
+        if (destination.categoryOrderRevision !== readCategoryOrder(owner).revision) return conflict(staleCategoryOrder);
+        if (refs.some(ref => ref.name.toLowerCase() === name.toLowerCase())) {
+          return conflict("Категория с таким названием уже есть.");
+        }
+      }
+
+      const moving = selection.filter(item => item.category !== name);
+      if (!moving.length) return { status: 400 as const, error: "Выбранные товары уже в этой категории." };
+      if (destination.kind === "create") db.prepare("INSERT INTO shop_categories(owner,name) VALUES(?,?)").run(owner, name);
+      const update = db.prepare("UPDATE listings SET item=json_set(item,'$.category',?) WHERE owner=? AND id=?");
+      for (const item of moving) update.run(name, owner, item.id);
+
+      const catalog = readEditor(owner);
+      const movedTo = catalog.categoryRefs.find(ref => ref.name === name);
+      if (!movedTo) throw new Error("Целевая категория отсутствует после переноса товаров.");
+      return { status: 200 as const, catalog, movedTo, movedCount: moving.length };
+    });
+  }
+
   function settings(owner: string): ShopSettings {
     const row = db.prepare("SELECT description,deliveryInfo,whatsappPhone,telegramUsername FROM shop_settings WHERE owner=?").get(owner);
     return {
@@ -534,7 +589,7 @@ export function catalog(db: DatabaseSync) {
   }
 
   return {
-    list, published, save, appearance, saveAppearance, categories, saveCategory, saveCategoryOrder, settings, saveSettings,
+    list, published, save, appearance, saveAppearance, categories, saveCategory, saveCategoryOrder, moveCategory, settings, saveSettings,
     editorItems(owner: string) { return list(owner, true, true); },
     editorSnapshot(owner: string) { return transaction(() => readEditor(owner), "BEGIN"); },
     storefrontSnapshot(owner: string, asOwner: boolean) {
@@ -572,9 +627,11 @@ export function catalog(db: DatabaseSync) {
     },
     setDraft(owner: string, id: string, draft: boolean, expected?: string) {
       return changeListing(owner, id, expected, () => {
-        const updated = db.prepare("UPDATE listings SET draft=? WHERE owner=? AND id=? AND archived=0")
-          .run(Number(draft), owner, id);
-        if (!updated.changes) return "Товар не найден в каталоге.";
+        const updated = db.prepare("UPDATE listings SET draft=:value WHERE owner=:owner AND id=:id AND archived=0 AND draft<>:value")
+          .run({ value: Number(draft), owner, id });
+        if (!updated.changes && !db.prepare("SELECT 1 FROM listings WHERE owner=? AND id=? AND archived=0").get(owner, id)) {
+          return "Товар не найден в каталоге.";
+        }
         if (draft) hideListing(owner, id);
       });
     },
@@ -583,6 +640,7 @@ export function catalog(db: DatabaseSync) {
         const row = db.prepare("SELECT item FROM listings WHERE owner=? AND id=? AND archived=0").get(owner, id);
         if (!row) return "Товар не найден в каталоге.";
         const item: StoredProduct = JSON.parse(String(row.item));
+        if (item.variants.every(variant => variant.inStock === inStock)) return;
         item.variants = item.variants.map(variant => ({ ...variant, inStock }));
         db.prepare("UPDATE listings SET item=? WHERE owner=? AND id=?").run(JSON.stringify(item), owner, id);
       });
@@ -613,7 +671,9 @@ export function catalog(db: DatabaseSync) {
     },
     archive(owner: string, id: string, on: boolean, expected?: string) {
       return changeListing(owner, id, expected, () => {
-        if (!db.prepare("UPDATE listings SET archived=? WHERE owner=? AND id=?").run(Number(on), owner, id).changes) return "Товар не найден.";
+        const updated = db.prepare("UPDATE listings SET archived=:value WHERE owner=:owner AND id=:id AND archived<>:value")
+          .run({ value: Number(on), owner, id });
+        if (!updated.changes && !db.prepare("SELECT 1 FROM listings WHERE owner=? AND id=?").get(owner, id)) return "Товар не найден.";
         if (on) hideListing(owner, id);
       });
     },

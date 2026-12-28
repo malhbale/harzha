@@ -1,5 +1,6 @@
 .table {
-  --columns: 3.25rem minmax(0, 2fr) minmax(0, .8fr) minmax(0, .9fr) minmax(0, .9fr) minmax(0, 1.15fr) 88px;
+  --actions-width: 88px;
+  --columns: 3.25rem minmax(0, 2fr) minmax(0, .8fr) minmax(0, .9fr) minmax(0, .9fr) minmax(0, 1.15fr) var(--actions-width);
   --areas: "photo product sku category price state actions";
   --column-gap: clamp(8px, 1.25cqi, 16px);
   --row-pad: clamp(12px, 1.5cqi, 16px);
@@ -10,6 +11,7 @@
   color: var(--text);
   line-height: 1.4;
 }
+.table[data-selecting=true] { --actions-width: 44px; }
 .table, .table > thead, .table > tbody { display: block; }
 .row {
   position: relative;
@@ -47,7 +49,7 @@
   --product-photo-background: var(--inset);
 }
 .photo > span { padding: 2px; color: #24262d; font-size: 11px; text-align: center; }
-.open {
+.open, .name {
   display: block;
   max-width: 100%;
   text-align: start;
@@ -59,6 +61,20 @@
 .open::before { content: ""; position: absolute; inset: 0; border-radius: inherit; }
 .open:focus-visible { outline: none; }
 .open:focus-visible::before { outline: 2px solid var(--focus); outline-offset: -2px; }
+.pick { display: grid; place-items: center; min-width: 44px; min-height: 44px; }
+.pick::before { position: absolute; inset: 0; z-index: 1; cursor: pointer; content: ""; }
+.pick input {
+  position: relative;
+  z-index: 2;
+  width: 20px;
+  height: 20px;
+  appearance: auto;
+  cursor: pointer;
+  scroll-margin-block-end: max(96px, calc(var(--nav-clearance, 0px) + 10px));
+}
+.pick:has(input:disabled)::before, .pick input:disabled { cursor: not-allowed; }
+.table tbody .row[data-picked=true] { background: var(--accent-soft); }
+.row:has(.pick input:focus-visible) { outline: 2px solid var(--focus); outline-offset: -2px; }
 .sku, .metadata, .category, .availability { font-size: .8125rem; color: var(--muted); }
 .metadata, .inlineCategory { display: none; }
 .metadata { font-weight: 500; }
@@ -93,11 +109,12 @@ tbody .actions { display: flex; justify-content: flex-end; }
 .actions button { position: relative; scroll-margin-block-end: calc(var(--nav-clearance, 0px) + 10px); }
 @media (hover: hover) {
   .table tbody .row:has(.open:hover:not(:disabled)) { background: var(--inset); }
+  .row:not([data-picked=true]):has(.pick:hover input:not(:disabled)) { background: var(--inset); }
 }
 
 @container items (width < 54rem) {
   .table {
-    --columns: 3.75rem minmax(0, 1.8fr) minmax(0, .85fr) minmax(0, .9fr) minmax(0, 1.15fr) 88px;
+    --columns: 3.75rem minmax(0, 1.8fr) minmax(0, .85fr) minmax(0, .9fr) minmax(0, 1.15fr) var(--actions-width);
     --areas: "photo product category price state actions";
   }
   .sku { display: none; }

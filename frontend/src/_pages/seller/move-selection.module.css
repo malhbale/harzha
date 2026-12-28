@@ -1,0 +1,32 @@
+.bar {
+  position: sticky;
+  inset-block-start: env(safe-area-inset-top, 0px);
+  z-index: 3;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 8px;
+  margin-block-start: 12px;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--canvas);
+}
+.status { display: grid; min-width: 0; gap: 2px; font-size: .875rem; }
+.status span, .limit { color: var(--muted); font-size: .8125rem; }
+.limit { flex: 1 1 12rem; }
+.actions, .page { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.page { margin-block-start: 8px; }
+.actions .action, .page .action {
+  max-width: 100%;
+  min-height: 44px;
+  padding: 6px 8px;
+  font-size: .875rem;
+  line-height: 1.3;
+}
+.action[aria-disabled=true] { color: var(--muted); background: var(--inset); cursor: not-allowed; }
+
+@media (max-height: 31em) {
+  .bar { position: static; }
+}

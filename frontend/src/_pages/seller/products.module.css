@@ -21,6 +21,9 @@
   line-height: 1.2;
 }
 .create:global(.primary-button) { min-height: 44px; padding: 8px 14px; }
+.toolbarActions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; margin-inline-start: auto; }
+.choose:global(.secondary-button) { min-height: 44px; padding: 6px 12px; }
+.moveNotice { margin-block-start: 12px; color: var(--muted); font-size: .875rem; }
 .controls { display: grid; min-width: 0; gap: 12px; margin-block-start: 16px; }
 .searchControls { min-width: 0; gap: 8px; }
 .search:global(.control) { flex: 1; min-width: 0; min-height: 44px; padding: 0 11px; }
@@ -192,6 +195,10 @@
   .filterButton:global(.secondary-button) { padding: 0; width: 44px; }
   .filters button { padding-inline: 4px; font-size: .8125rem; }
   .search input { font-size: max(.875rem, 16px); }
+}
+@container items (width < 336px) {
+  .toolbarActions:has(.choose) .create:global(.primary-button) { width: 44px; padding: 0; }
+  .toolbarActions:has(.choose) .create span { display: none; }
 }
 @media (max-width: 600px) {
   .dialog {

@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import dynamic from "next/dynamic";
 import type { Listing } from "@/entities/seller";
 import type { Appearance, ShopSettings } from "@/shared/model/appearance";
+import type { CategoryMove, CategoryMoveResult } from "@/shared/model/category-move";
 import { Feedback } from "@/shared/ui/feedback";
 import { Icon } from "@/shared/ui/icon";
 import { HarzhaLogo } from "@/shared/ui/harzha-logo";
@@ -37,8 +38,8 @@ type Catalog = {
   revisions: Record<"appearance" | "settings" | "publish" | "categoryOrder", string>;
 };
 type Action = "draft" | "stock" | "duplicate" | "publish" | "archive" | "delete" | "save" |
-  "appearance" | "category" | "categoryOrder" | "settings";
-export type Send = (action: Action, form?: FormData, id?: string, on?: boolean) => Promise<boolean>;
+  "appearance" | "category" | "categoryOrder" | "moveCategory" | "settings";
+export type Send = (action: Exclude<Action, "moveCategory">, form?: FormData, id?: string, on?: boolean) => Promise<boolean>;
 
 const sections = {
   overview: { title: "Обзор", group: "" },
@@ -160,10 +161,11 @@ export function Dashboard({ owner, initial }: { owner: string; initial: Catalog 
   const designBase = useEditorBase(appearance, revisions.appearance);
   const infoBase = useEditorBase(settings, revisions.settings);
   const [productDirty, setProductDirty] = useState(false);
+  const [moveDirty, setMoveDirty] = useState(false);
   const [categoryDirty, setCategoryDirty] = useState(false);
   const dirty = designBase.dirty;
-  const unsavedSections = { overview: false, inventory: productDirty, categories: categoryDirty, design: dirty, settings: infoBase.dirty };
-  const unsaved = dirty || productDirty || infoBase.dirty || categoryDirty;
+  const unsavedSections = { overview: false, inventory: productDirty || moveDirty, categories: categoryDirty, design: dirty, settings: infoBase.dirty };
+  const unsaved = Object.values(unsavedSections).some(Boolean);
   useLeaveConfirmation(unsaved);
   const running = useRef(false);
   const workspace = useRef<HTMLElement>(null);
@@ -215,7 +217,7 @@ export function Dashboard({ owner, initial }: { owner: string; initial: Catalog 
     return () => window.clearTimeout(timeout);
   }, [copy, publication]);
 
-  const send: Send = async (action, form = new FormData(), id = "", on = false) => {
+  async function submit(action: Action, form = new FormData(), id = "", on = false): Promise<boolean | CategoryMoveResult> {
     if (running.current) return false;
     running.current = true;
     setPending(action);
@@ -225,8 +227,10 @@ export function Dashboard({ owner, initial }: { owner: string; initial: Catalog 
     if (action === "settings") form.set("revision", infoBase.revision);
     if (action === "publish" && on) form.set("revision", revisions.publish);
     form.set("action", action);
-    form.set("id", id);
-    form.set("on", String(on));
+    if (action !== "moveCategory") {
+      form.set("id", id);
+      form.set("on", String(on));
+    }
     try {
       const response = await fetch("/api/catalog", { method: "POST", headers: { "x-harzha": "catalog" }, body: form });
       const data = await response.json();
@@ -254,17 +258,28 @@ export function Dashboard({ owner, initial }: { owner: string; initial: Catalog 
         const next = (data as Catalog).categoryRefs.find(entry => entry.id === previous?.id && entry.name === name);
         setCategoryChange({ previous: String(form.get("previous")), name, revision, next });
       }
-      setCatalog(data);
+      setCatalog(action === "moveCategory" ? data.catalog : data);
       router.refresh();
-      return true;
+      return action === "moveCategory" ? { movedTo: data.movedTo, movedCount: data.movedCount } : true;
     } catch {
-      setFailure({ action, message: "Изменения не сохранены. Проверьте соединение и повторите попытку." });
+      setFailure({ action, message: action === "moveCategory"
+        ? "Не удалось подтвердить перенос. Отметки сохранены. Проверьте соединение и повторите попытку для сверки."
+        : "Изменения не сохранены. Проверьте соединение и повторите попытку." });
       return false;
     } finally {
       running.current = false;
       setPending(undefined);
     }
-  };
+  }
+
+  const send: Send = async (...args) => Boolean(await submit(...args));
+
+  async function moveItems(input: CategoryMove) {
+    const form = new FormData();
+    form.set("move", JSON.stringify(input));
+    const result = await submit("moveCategory", form);
+    return typeof result === "object" ? result : undefined;
+  }
 
   function show(next: Section) {
     setPanel(undefined);
@@ -467,6 +482,8 @@ export function Dashboard({ owner, initial }: { owner: string; initial: Catalog 
             type="button" disabled={busy} onClick={requestPublication}>К публикации <Icon name="arrow" size={16} /></button>}
           <Inventory items={items} categories={categories} categoryRefs={categoryRefs} categoryChange={categoryChange}
             categoryRequest={categoryRequest} published={published}
+            moveItems={moveItems} categoryOrderRevision={revisions.categoryOrder}
+            moveError={errorFor("moveCategory")} onMoveDirty={setMoveDirty}
             error={errorFor("save", "archive", "delete", "draft", "stock", "duplicate")}
             busy={busy} send={send} clearError={clearError} hero={section === "overview" ? hero : undefined}
             searchRef={search} query={query} setQuery={setQuery} mode={mode} setMode={setMode} selection={selection}

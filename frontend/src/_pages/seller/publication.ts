@@ -2,7 +2,7 @@ type PublicationState = {
   published: boolean;
   activeCount: number;
   editing: boolean;
-  dirty: { design: boolean; settings: boolean; categories?: boolean };
+  dirty: { design: boolean; settings: boolean; categories?: boolean; inventory?: boolean };
 };
 
 export function publicationBlocker({ published, activeCount, dirty, editing }: PublicationState) {
@@ -14,6 +14,10 @@ export function publicationBlocker({ published, activeCount, dirty, editing }: P
   if (!activeCount) return {
     section: "inventory", action: "Перейти к товарам",
     message: "Добавьте хотя бы один товар и включите «Показывать на витрине».",
+  } as const;
+  if (dirty.inventory) return {
+    section: "inventory", action: "Открыть товары",
+    message: "Перенесите выбранные товары или снимите выбор перед публикацией.",
   } as const;
   if (dirty.categories) return {
     section: "categories", action: "Открыть категории",
