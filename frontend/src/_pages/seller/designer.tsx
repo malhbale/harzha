@@ -4,6 +4,7 @@ import { sellerShop } from "@/entities/shop";
 import {
   defaultPresentation, MAX_ANNOUNCEMENT_LENGTH, type Appearance, type ShopSettings, type StorePresentation,
 } from "@/shared/model/appearance";
+import { CatalogImage } from "@/shared/ui/catalog-image";
 import { Feedback } from "@/shared/ui/feedback";
 import { Icon } from "@/shared/ui/icon";
 import { Storefront } from "@/widgets/storefront";
@@ -342,7 +343,8 @@ export function Designer({
                 ? "Фото и заголовок хранятся в кабинете. Покупатель их не увидит."
                 : coverMode === "banner" ? "Одно фото с заголовком и кнопкой перехода к товарам."
                 : "На обложке можно листать первые три товара каталога."}</p>
-              {cover.src && <img className={styles.cover} src={cover.src} alt="Загруженная обложка" />}
+              {cover.src && <CatalogImage className={styles.cover} src={cover.src} alt="Загруженная обложка"
+                sizes="min(54rem, calc(100vw - 32px))" maxWidth={1280} />}
               {upload("cover")}
               {cover.src && coverMode !== "hidden" && <DesignChoice title="Что оставить в кадре" value={coverFocus}
                 onChange={coverFocus => changeLayout({ coverFocus })} options={[
@@ -360,7 +362,9 @@ export function Designer({
             <div className={styles.contentGroup}>
               <h3>Логотип</h3>
               <div className={styles.logoSection}>
-                {logo.src && <div className={styles.avatar}><img src={logo.src} alt="Загруженный логотип" /></div>}
+                {logo.src && <div className={styles.avatar}>
+                  <CatalogImage src={logo.src} alt="Загруженный логотип" sizes="48px" maxWidth={192} />
+                </div>}
                 <div className={styles.uploadTools}>{upload("logo")}</div>
               </div>
             </div>

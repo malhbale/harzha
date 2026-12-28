@@ -1,7 +1,10 @@
 import { currentShop, store } from "@/entities/seller";
+import { createPhotoHandler } from "./serve";
 
-export async function GET(_:Request,{params}:{params:Promise<{photo:string}>}){
-  const bytes=store().catalog.photo((await params).photo,await currentShop());
-  if(!bytes) return new Response(null,{status:404,headers:{"Cache-Control":"private, no-store"}});
-  return new Response(new Uint8Array(bytes),{headers:{"Content-Type":"image/webp","Cache-Control":"private, no-store"}});
+const serve = createPhotoHandler({ currentShop, catalog: () => store().catalog });
+
+async function photo(request: Request, { params }: { params: Promise<{ photo: string }> }) {
+  return serve(request, (await params).photo);
 }
+
+export { photo as GET, photo as HEAD };

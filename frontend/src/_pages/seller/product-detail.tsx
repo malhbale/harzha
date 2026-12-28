@@ -88,7 +88,8 @@ export function ProductDetailBody({ item, published, busy, error, edit, zoom, to
 
   return <>
     <div className={styles.detailPhotoWrap}>
-      <ProductPhoto product={item} className={`${styles.photo} ${styles.detailPhoto}`} />
+      <ProductPhoto product={item} className={`${styles.photo} ${styles.detailPhoto}`} maxWidth={960}
+        catalogSizes="(width <= 600px) calc(100vw - 30px), calc(min(96vw, 38rem) - 2 * clamp(14px, 1.65vw, 24px) - 2px)" />
       {item.image && <button className="icon-button" type="button" onClick={event => zoom(event.currentTarget)}
         aria-label="Увеличить фото" title="Увеличить фото">
         <Icon name="zoom" size={18} />

@@ -1,8 +1,8 @@
 "use client";
 
-import Image from "next/image";
 import { useEffect, useRef, useState } from "react";
 import type { ChangeEvent } from "react";
+import { CatalogImage } from "@/shared/ui/catalog-image";
 import { Feedback } from "@/shared/ui/feedback";
 import { Icon } from "@/shared/ui/icon";
 import styles from "./inventory.module.css";
@@ -55,7 +55,7 @@ export function appendProductPhotos(form: FormData, photos: PhotoChanges, previo
   }
 }
 
-function PhotoPreview({ source, alt }: { source?: File | string; alt: string }) {
+function PhotoPreview({ source, alt, sizes }: { source?: File | string; alt: string; sizes: string }) {
   const [preview, setPreview] = useState<{ file: File; url: string }>();
   useEffect(() => {
     if (!source || typeof source === "string") return;
@@ -67,7 +67,8 @@ function PhotoPreview({ source, alt }: { source?: File | string; alt: string }) 
 
   return <div className={styles.photoPreview}>
     {url
-      ? <Image src={url} alt={alt} fill sizes="(max-width: 640px) 90vw, 360px" unoptimized />
+      ? <CatalogImage src={url} alt={alt} fill sizes="(max-width: 640px) 90vw, 360px"
+          catalogSizes={sizes} maxWidth={256} unoptimized />
       : <><Icon name="products" size={28} /><span>Фото товара</span></>}
   </div>;
 }
@@ -144,7 +145,7 @@ export function ProductPhotos({ image, photos, setPhotos, missingMain }: {
   return <section className={styles.photoSection} aria-labelledby="product-photos-title">
     <h3 id="product-photos-title">Основное фото</h3>
     <div className={styles.mainPhoto} data-ready={!!mainPhoto}>
-      {mainPhoto && <PhotoPreview source={mainPhoto} alt="Основное фото товара" />}
+      {mainPhoto && <PhotoPreview source={mainPhoto} alt="Основное фото товара" sizes="4.5rem" />}
       <input ref={mainInput} type="file" name="photo" accept={ACCEPT} hidden onChange={pickMain} />
       <div className={styles.mainPhotoActions}>
         <button type="button" ref={mainButton} className={mainPhoto ? "option" : styles.upload} onClick={() => mainInput.current?.click()}
@@ -171,7 +172,7 @@ export function ProductPhotos({ image, photos, setPhotos, missingMain }: {
         <p className={styles.hint}>До четырёх фото. Вместе с основным фото и данными товара до 17 МБ.</p>
         {photos.gallery.length > 0 && <ul className={styles.gallery} ref={galleryList}>
           {photos.gallery.map((photo, index) => <li key={"url" in photo ? photo.url : photo.id}>
-            <PhotoPreview source={"url" in photo ? photo.url : photo.file} alt={`Дополнительное фото ${index + 1}`} />
+            <PhotoPreview source={"url" in photo ? photo.url : photo.file} alt={`Дополнительное фото ${index + 1}`} sizes="6.5rem" />
             <div className={styles.galleryActions}>
               <button type="button" className="icon-button" aria-label={`Заменить дополнительное фото ${index + 1}`} title="Заменить фото"
                 onClick={() => { replaceIndex.current = index; replacementInput.current?.click(); }}>

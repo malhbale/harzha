@@ -17,6 +17,7 @@ interface Props {
   onQuickAdd?: () => void;
   cartReady?: boolean;
   single?: boolean;
+  prioritizePhoto?: boolean;
   quantity?: number;
   onQuantity?: (delta: 1 | -1) => void;
   maximum?: number;
@@ -24,8 +25,19 @@ interface Props {
   presentation?: StorePresentation;
 }
 
+// Fallback for browsers without sizes="auto".
+// Match the shop gutters, tablet rail and column gaps in the storefront grid.
+const mobileWidth = "100vw - 2 * clamp(14px, 4.1vw, 16px)";
+const gridPhotoSizes = [
+  "(width < 19.5rem) calc(100vw - 28px)",
+  `(width < 40rem) calc((${mobileWidth} - 14px) / 2)`,
+  "(width < 64rem) calc((100vw - max(96px, 6rem) - 84px) / 3)",
+  "calc((min(100vw, 1216px) - 136px) / 4)",
+].join(", ");
+const listPhotoSizes = `(width < 40rem) clamp(60px, calc((${mobileWidth}) * 0.34), 10rem), 10rem`;
+
 export function ProductCard({
-  product, matched, saved, onSave, onOpen, onQuickAdd, cartReady, single, quantity = 0, onQuantity, maximum, fullCart, presentation,
+  product, matched, saved, onSave, onOpen, onQuickAdd, cartReady, single, prioritizePhoto, quantity = 0, onQuantity, maximum, fullCart, presentation,
 }: Props) {
   const available = product.variants.some(item => item.inStock);
   const choices = matched && variantLabel(product, matched, " · ");
@@ -35,9 +47,11 @@ export function ProductCard({
   const atMaximum = maximum !== undefined && quantity >= maximum;
   const hasChoices = product.options ? product.options.length > 0 : product.variants.length > 1;
   const actionLabel = hasChoices ? "Выбрать вариант" : "Открыть товар";
-  const sizesHint = presentation?.layout === "list" ? "(max-width: 470px) 34vw, 160px"
+  const list = presentation?.layout === "list";
+  const sizesHint = list ? "(max-width: 470px) 34vw, 160px"
     : single ? "(max-width: 420px) 92vw, 384px"
       : "(max-width: 311px) 92vw, (max-width: 639px) 46vw, (max-width: 959px) 31vw, 300px";
+  const photoSizes = list ? listPhotoSizes : single ? `min(24rem, calc(${mobileWidth}))` : gridPhotoSizes;
   const limitId = useId();
   const cartLimitId = useId();
   const cartIsFull = Boolean(fullCart);
@@ -71,7 +85,8 @@ export function ProductCard({
     data-fit={presentation?.fit} data-corners={presentation?.corners}>
     <ProductPhoto product={product} decorative
       className={!presentation && product.image?.startsWith("/demo/") ? `${s.picture} ${s.showcase}` : s.picture}
-      sizes={sizesHint} />
+      sizes={sizesHint} catalogSizes={photoSizes} maxWidth={list ? 640 : 960}
+      fetchPriority={prioritizePhoto ? "high" : undefined} />
     <div className={s.details}>
       <div className={s.summary}>
         <h3><button type="button" className={s.open} aria-label={`Подробнее: ${product.title}`} onClick={onOpen}>{product.title}</button></h3>

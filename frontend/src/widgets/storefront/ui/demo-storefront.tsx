@@ -7,6 +7,7 @@ import type { Shop } from "@/entities/shop";
 import { ProductCard, type Product } from "@/entities/product";
 import { CartPanel } from "@/features/checkout";
 import { VariantPicker } from "@/features/select-variant";
+import { CatalogImage } from "@/shared/ui/catalog-image";
 import { Sheet } from "@/shared/ui/sheet";
 import { HarzhaLogo } from "@/shared/ui/harzha-logo";
 import { useFavorites } from "../model/use-favorites";
@@ -235,6 +236,8 @@ export function DemoStorefront({ shop, products, categoryOrder, initialTheme, ap
   const filterTrigger = <CatalogFilterTrigger selection={filters} preferences={preferences}
     open={filterOpen} onOpen={() => setFilterOpen(true)} />;
   const showControls = !savedOnly && products.length > 0;
+  const hasCover = !savedOnly && showCover && Boolean(appearance?.cover);
+  const priorityPhotoId = !demo && !preview && !hasCover ? visible.find(({ product }) => product.image)?.product.id : undefined;
 
   return <Root ref={element => { surface.current = element; }} className={s.surface} data-theme={theme}
     data-palette={theme ?? "system"} data-accent={appearance?.accent ?? "coral"} data-preview={preview}
@@ -245,7 +248,8 @@ export function DemoStorefront({ shop, products, categoryOrder, initialTheme, ap
         <div ref={topBar} className={s.topBar}>
           <div className={s.mast}>
             <div className={s.identity}>
-              {appearance?.logo && <img src={appearance.logo} alt="" />}
+              {appearance?.logo && <CatalogImage src={appearance.logo} alt="" sizes="clamp(36px, 5vw, 48px)"
+                maxWidth={192} loading="eager" />}
               {demo ? <>
                 <h1 aria-label="Harzha"><HarzhaLogo /></h1>
                 <span className={s.demoLabel}>Демо</span>
@@ -287,7 +291,7 @@ export function DemoStorefront({ shop, products, categoryOrder, initialTheme, ap
         {announcement && <p className={s.announcement}>{announcement}</p>}
         {showCover && (appearance.cover
           ? <StorefrontCover key={JSON.stringify([appearance.cover, appearance.headline, presentation?.coverMode, presentation?.coverFocus])}
-              appearance={{ ...appearance, cover: appearance.cover }} products={products}
+              appearance={{ ...appearance, cover: appearance.cover }} products={products} preview={preview}
               onOpen={openProduct} onProducts={() => goToProducts(false)} />
           : appearance.headline && <p className={s.headline}>{appearance.headline}</p>)}
         {shop.description && <p className={s.description}>{shop.description}</p>}
@@ -315,6 +319,7 @@ export function DemoStorefront({ shop, products, categoryOrder, initialTheme, ap
         </div>}
         {visible.length > 0 ? <div className={s.grid} data-single={products.length === 1} data-layout={presentation?.layout}>
           {visible.map(({ product, matched }) => <ProductCard key={product.id} product={product} matched={matched} presentation={presentation}
+            prioritizePhoto={priorityPhotoId === product.id}
             saved={favorites.ids.includes(product.id)} onSave={async () => {
               if (!favorites.ready) return;
               const remove = favorites.ids.includes(product.id);

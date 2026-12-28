@@ -404,7 +404,7 @@ export function Inventory({
     {overlay?.type === "zoom" && overlayItem && <CatalogDialog title={overlayItem.title} close={closeOverlay} className={styles.zoom}>
       {[overlayItem.image, ...(overlayItem.gallery ?? [])].filter(Boolean).map((image, index) =>
         <ProductPhoto key={image} product={{ ...overlayItem, image, title: `${overlayItem.title} · фото ${index + 1}` }}
-          className={`${styles.photo} ${styles.zoomPhoto}`} />)}
+          className={`${styles.photo} ${styles.zoomPhoto}`} original />)}
     </CatalogDialog>}
 
     {(overlay?.type === "actions" || overlay?.type === "delete") && overlayItem

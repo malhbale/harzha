@@ -1,8 +1,8 @@
-import Image from "next/image";
 import { useState } from "react";
 import type { Product } from "@/entities/product";
 import type { Appearance } from "@/shared/model/appearance";
 import { productPriceLabel } from "@/shared/model/product";
+import { CatalogImage } from "@/shared/ui/catalog-image";
 import { ShopIcon } from "./shop-icon";
 import s from "./storefront-cover.module.css";
 
@@ -11,9 +11,16 @@ interface Props {
   products: Product[];
   onOpen: (product: Product) => void;
   onProducts: () => void;
+  preview?: boolean;
 }
 
-export function StorefrontCover({ appearance, products, onOpen, onProducts }: Props) {
+const coverSizes = [
+  "(width < 40rem) calc(100vw - 2 * clamp(14px, 4.1vw, 16px) - 2px)",
+  "(width < 64rem) calc(100vw - max(96px, 6rem) - 50px)",
+  "min(1150px, calc(100vw - 66px))",
+].join(", ");
+
+export function StorefrontCover({ appearance, products, onOpen, onProducts, preview }: Props) {
   const [index, setIndex] = useState(0);
   const featured = appearance.presentation?.coverMode === "banner"
     ? [] : products.filter(product => product.image).slice(0, 3);
@@ -25,7 +32,9 @@ export function StorefrontCover({ appearance, products, onOpen, onProducts }: Pr
 
   return <section className={s.cover} aria-label="Обложка магазина">
     <div className={s.media} data-item={!!product} data-focus={product ? undefined : appearance.presentation?.coverFocus}>
-      <Image key={photo} src={photo} alt="" fill unoptimized loading="eager" sizes="(max-width: 1280px) 100vw, 1280px" />
+      <CatalogImage key={photo} src={photo} alt="" fill unoptimized maxWidth={1280}
+        loading={preview ? "lazy" : "eager"} fetchPriority={!preview && !product ? "high" : undefined}
+        sizes="(max-width: 1280px) 100vw, 1280px" catalogSizes={coverSizes} />
     </div>
     {(appearance.headline || products.length > 0) && <div className={s.caption}>
       <div className={s.copy} aria-live="polite">

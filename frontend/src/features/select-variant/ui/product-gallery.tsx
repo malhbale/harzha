@@ -1,8 +1,13 @@
 import Image from "next/image";
 import { useLayoutEffect, useRef, useState } from "react";
 import { ProductPhoto, type Product } from "@/entities/product";
+import { CatalogImage } from "@/shared/ui/catalog-image";
 import { Icon } from "@/shared/ui/icon";
 import styles from "./variant-picker.module.css";
+
+// The gallery shares the sheet with the product summary once the picker reaches 28rem.
+const galleryPhotoSizes = "(width < calc(28rem + 32px)) calc(min(100vw, 640px) - 32px), "
+  + "(width < 660px) calc((min(100vw, 640px) - 52px) * 5 / 9), 318px";
 
 export function ProductGallery({ product }: { product: Product }) {
   const [index, setIndex] = useState(0);
@@ -20,13 +25,14 @@ export function ProductGallery({ product }: { product: Product }) {
     {photo ? <button className={styles.zoomTrigger} ref={trigger} type="button" aria-label="Увеличить фото"
       aria-haspopup="dialog" onClick={() => setZoomed(true)}>
       <ProductPhoto product={{ ...product, image: photo }} as="span" className={styles.photo} loading="eager"
-        sizes="(min-width: 672px) 320px, (min-width: 520px) 300px, calc(100vw - 32px)" decorative />
+        sizes="(min-width: 672px) 320px, (min-width: 520px) 300px, calc(100vw - 32px)"
+        catalogSizes={galleryPhotoSizes} maxWidth={1280} decorative />
       <span className={styles.zoomIcon}><Icon name="zoom" size={20} /></span>
     </button> : <ProductPhoto product={product} className={styles.photo} />}
     {photos.length > 1 && <div role="group" aria-label="Фотографии товара" className={styles.thumbs}>
       {photos.map((src, position) => <button key={`${src}-${position}`} type="button" aria-pressed={position === index}
         onClick={() => setIndex(position)} aria-label={`Фото ${position + 1} из ${photos.length}`}>
-        <Image src={src} width={52} height={52} alt="" unoptimized={src.startsWith("/api/catalog/")} />
+        <CatalogImage src={src} width={52} height={52} alt="" sizes="42px" maxWidth={192} />
       </button>)}
     </div>}
     {zoomed && photo && <PhotoViewer photo={photo} title={product.title} label={label} multiple={photos.length > 1}

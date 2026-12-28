@@ -520,6 +520,19 @@ export function catalog(db: DatabaseSync) {
     };
   }
 
+  function findPhoto(id: string, viewer: string | undefined, projection: "image.photo" | "1") {
+    const listingAccess = `(owner=:viewer OR (${visible} AND owner IN (SELECT owner FROM published_shops)))`;
+    return db.prepare(`SELECT ${projection} AS value FROM listings AS image WHERE photoId=:id AND ${listingAccess}
+      UNION ALL
+      SELECT ${projection} FROM listing_images AS image JOIN listings ON listings.id=image.listingId
+        WHERE image.photoId=:id AND ${listingAccess}
+      UNION ALL
+      SELECT ${projection} FROM shop_images AS image JOIN shop_appearance USING(owner) WHERE photoId=:id AND
+        (owner=:viewer OR (owner IN (SELECT owner FROM published_shops) AND
+          (slot='logo' OR json_extract(presentation,'$.coverMode') IS NOT 'hidden')))
+      LIMIT 1`).get({ id, viewer: viewer ?? "" });
+  }
+
   return {
     list, published, save, appearance, saveAppearance, categories, saveCategory, saveCategoryOrder, settings, saveSettings,
     editorItems(owner: string) { return list(owner, true, true); },
@@ -613,16 +626,10 @@ export function catalog(db: DatabaseSync) {
       });
     },
     photo(id: string, viewer?: string) {
-      const listingAccess = `(owner=:viewer OR (${visible} AND owner IN (SELECT owner FROM published_shops)))`;
-      return db.prepare(`SELECT photo FROM listings WHERE photoId=:id AND ${listingAccess}
-        UNION ALL
-        SELECT listing_images.photo FROM listing_images JOIN listings ON listings.id=listing_images.listingId
-          WHERE listing_images.photoId=:id AND ${listingAccess}
-        UNION ALL
-        SELECT photo FROM shop_images JOIN shop_appearance USING(owner) WHERE photoId=:id AND
-          (owner=:viewer OR (owner IN (SELECT owner FROM published_shops) AND
-            (slot='logo' OR json_extract(presentation,'$.coverMode') IS NOT 'hidden')))`)
-        .get({ id, viewer: viewer ?? "" })?.photo as Uint8Array | undefined;
+      return findPhoto(id, viewer, "image.photo")?.value as Uint8Array | undefined;
+    },
+    canViewPhoto(id: string, viewer?: string) {
+      return findPhoto(id, viewer, "1") !== undefined;
     },
   };
 }
