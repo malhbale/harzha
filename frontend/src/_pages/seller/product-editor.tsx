@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import type { ProductVariant } from "@/entities/product";
 import type { Listing } from "@/entities/seller";
@@ -82,6 +82,7 @@ export function ProductEditor({ item, currentCategory = "", categories, category
     gallery: item?.gallery?.map(url => ({ url })) ?? [],
   });
   const [dirty, setDirty] = useState(false);
+  const [listDirty, setListDirty] = useState(false);
   const [confirmLeave, setConfirmLeave] = useState(false);
   const [confirmSimple, setConfirmSimple] = useState(false);
   const [missingMain, setMissingMain] = useState(false);
@@ -162,11 +163,11 @@ export function ProductEditor({ item, currentCategory = "", categories, category
     field?.focus();
   }, [productMode, variants]);
 
-  useEffect(() => {
-    onProductDirty(dirty);
-  }, [dirty, onProductDirty]);
+  useLayoutEffect(() => {
+    onProductDirty(dirty || listDirty);
+  }, [dirty, listDirty, onProductDirty]);
 
-  useEffect(() => () => onProductDirty(false), [onProductDirty]);
+  useLayoutEffect(() => () => onProductDirty(false), [onProductDirty]);
 
   function exitEditor() {
     if (busy) return;
@@ -286,7 +287,7 @@ export function ProductEditor({ item, currentCategory = "", categories, category
       {productMode === "options" && choices && optionsValidation ? <ProductOptionsEditor
         draft={choices} onChange={value => { setChoices(value); setDirty(true); }} validation={optionsValidation}
         validationRequest={validationRequest} presets={!configured} suggested={suggested}
-        title={title} sku={item?.sku ?? ""} basePrice={basePrice}
+        title={title} sku={item?.sku ?? ""} basePrice={basePrice} onListDirty={setListDirty}
         newKey={type => `${type}-${nextChoice.current++}`}
         removeOptions={canRemoveOptions ? () => configured ? setConfirmSimple(true) : disableOptions() : undefined} />
       : <section className={`${styles.panel} ${simple ? styles.simplePanel : ""}`} aria-labelledby="product-stock-title">
@@ -361,7 +362,7 @@ export function ProductEditor({ item, currentCategory = "", categories, category
           <textarea className="control" name="description" aria-label="Описание" rows={4} maxLength={1500} defaultValue={item?.description} />
         </details>
         <ProductProperties properties={properties} items={items} optionNames={optionNames} category={selectedCategory}
-          onChange={next => { setProperties(next); setDirty(true); }} />
+          onListDirty={setListDirty} onChange={next => { setProperties(next); setDirty(true); }} />
       </section>
       <section className={styles.panel}>
         <fieldset className={styles.visibility} aria-describedby="product-visibility-note">

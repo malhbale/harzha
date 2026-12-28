@@ -1,3 +1,4 @@
+import { pastedRows, lineError } from "./pasted-rows.ts";
 import { parsePrice } from "../../shared/lib/money.ts";
 import { normalizeText, propertyKey } from "../../shared/model/product.ts";
 import {
@@ -15,37 +16,6 @@ const stockValues = new Map([
 function normalizeListedPrice(raw: string) {
   return raw.trim().replace(/^\d{1,3}(?:[ \u00a0\u202f]\d{3})+(?=[.,]|$)/u,
     rubles => rubles.replace(/[ \u00a0\u202f]/gu, ""));
-}
-
-function lineError(line: number, message: string) {
-  return { error: `Строка ${line}. ${message}`, line };
-}
-
-function readTableRow(text: string, start: number, hasTab: boolean): { cells: string[]; end: number } | { error: string } | undefined {
-  const cells: string[] = [];
-  const quotedCell = /"((?:[^"]|"")*)"/uy;
-  const plainCell = /[^\t\n]*/uy;
-  let end = start;
-  for (;;) {
-    if (text[end] === '"') {
-      quotedCell.lastIndex = end;
-      const match = quotedCell.exec(text);
-      const next = text[quotedCell.lastIndex];
-      if (!match || (next !== undefined && next !== "\t" && next !== "\n")) {
-        return hasTab ? { error: "Проверьте кавычки в ячейках." } : undefined;
-      }
-      hasTab ||= match[1].includes("\t");
-      cells.push(match[1].replaceAll('""', '"'));
-      end = quotedCell.lastIndex;
-    } else {
-      plainCell.lastIndex = end;
-      cells.push(plainCell.exec(text)![0]);
-      end = plainCell.lastIndex;
-    }
-    if (text[end] !== "\t") return hasTab ? { cells, end } : undefined;
-    hasTab = true;
-    end++;
-  }
 }
 
 function emptyVariant({ variants }: OptionsDraft) {
@@ -66,25 +36,10 @@ export function readVariantList(
   const capacity = batchCapacity(draft);
   const existing = new Set(draft.variants.map(row => combinationKey(row.values, count)));
   const rows: VariantListRow[] = [];
-  const input = text.replace(/\r\n?/gu, "\n");
-  const hasTableRows = input.includes("\t");
-  let offset = 0;
-  let physicalLine = 1;
-  while (offset < input.length) {
-    const lineNumber = physicalLine;
-    const newline = input.indexOf("\n", offset);
-    const lineEnd = newline < 0 ? input.length : newline;
-    const line = input.slice(offset, lineEnd);
-    const hasTab = line.includes("\t");
-    const tableRow = line.trim() && (hasTab || (hasTableRows && line.startsWith('"')))
-      ? readTableRow(input, offset, hasTab)
-      : undefined;
-    if (tableRow && "error" in tableRow) return lineError(lineNumber, tableRow.error);
-    const rowEnd = tableRow?.end ?? lineEnd;
-    physicalLine += rowEnd === lineEnd ? 1 : input.slice(offset, rowEnd).split("\n").length;
-    offset = rowEnd + 1;
-    if (!line.trim()) continue;
-    const cells = tableRow?.cells ?? (expectedColumns === 1 ? [line] : line.split(";"));
+  for (const record of pastedRows(text)) {
+    if ("error" in record) return record;
+    const { lineNumber, raw } = record;
+    const cells = record.cells ?? (expectedColumns === 1 ? [raw] : raw.split(";"));
     if (cells.length !== expectedColumns) {
       if (expectedColumns > count) return lineError(lineNumber, `Столбцов должно быть ${expectedColumns}.`);
       return lineError(lineNumber, count === 1 ? "Вставьте только один столбец таблицы." : `Укажите ${count} значения через «;».`);

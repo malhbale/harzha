@@ -1,6 +1,6 @@
 .section {
   min-width: 0;
-  container-type: inline-size;
+  container: properties / inline-size;
 }
 
 .body, .rowFields, .suggestions {
@@ -11,44 +11,58 @@
 }
 
 .body { padding-block-start: 4px; }
+.toolbar, .choices, .rowControls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+.toolbar { padding-block-end: 2px; }
 
 .row {
   min-width: 0;
   margin: 0;
-  padding: 10px;
+  padding: 6px 8px 8px;
   border: 1px solid var(--line);
   border-radius: var(--radius);
   background: var(--canvas);
+  scroll-margin-block-start: 16px;
 }
 
 .rowFields { grid-template-columns: minmax(0, 1fr); }
-.remove { justify-self: end; }
+.rowControls { justify-content: flex-end; gap: 2px; }
+.rowButton:global(.icon-button) { border: 1px solid var(--line); }
+.rowButton[aria-disabled=true] { color: var(--muted); background: var(--inset); cursor: not-allowed; }
+.rowButton[aria-expanded=true] { color: var(--accent-text); background: var(--accent-soft); }
+.up { display: flex; transform: rotate(180deg); }
+.unitLabel { color: var(--muted); font-weight: 500; }
+.control:global(.control) { min-height: 44px; padding: 7px 10px; }
+.hiddenError { grid-column: 1 / -1; }
+
+.rowFields[data-expanded=false] {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px 8px;
+}
+.rowFields[data-expanded=false] :is(.name, .unit) { display: none; }
+.rowFields[data-expanded=false] .value { display: contents; }
+.rowFields[data-expanded=false] .value label { display: block; grid-column: 1; grid-row: 1; overflow-wrap: anywhere; }
+.rowFields[data-expanded=false] .value input { grid-column: 1 / -1; grid-row: 2; }
+.rowFields[data-expanded=false] .value p { grid-column: 1 / -1; grid-row: 3; }
+.rowFields[data-expanded=false] .rowControls { grid-column: 2; grid-row: 1; }
+
 .action { justify-self: start; }
-.action, .choice { border-color: var(--border); text-align: start; }
-
-.suggestions {
-  padding-block-start: 8px;
-  border-top: 1px solid var(--line);
-}
-
-.choices {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  min-width: 0;
-}
-
-.choice { padding-inline: 10px; }
+.action, .choice { max-width: 100%; border-color: var(--border); text-align: start; }
+.action:global(.option), .choice:global(.option) { padding: 6px 10px; }
 .choice span { min-width: 0; overflow-wrap: anywhere; }
+.suggestions { padding-block-start: 8px; border-top: 1px solid var(--line); }
 .more[open] > summary svg { transform: rotate(180deg); }
 
-@container (min-width: 20rem) {
-  .rowFields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .name, .remove { grid-column: 1 / -1; }
+@container properties (width < 12rem) {
+  .rowFields[data-expanded=false] { grid-template-columns: minmax(0, 1fr); }
+  .rowFields[data-expanded=false] .rowControls { grid-column: 1; grid-row: auto; }
 }
 
-@container (min-width: 35rem) {
-  .rowFields { grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) minmax(0, .85fr) auto; }
-  .name, .remove { grid-column: auto; }
-  .remove { margin-block-start: 1.5rem; }
+@container properties (width >= 29rem) {
+  .rowFields[data-expanded=true] { grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr) minmax(0, .8fr); }
+  .rowFields[data-expanded=true] .rowControls { grid-column: 1 / -1; }
+  .rowFields[data-expanded=false] { grid-template-columns: minmax(0, .9fr) minmax(0, 1.25fr) auto; }
+  .rowFields[data-expanded=false] .value input { grid-column: 2; grid-row: 1; }
+  .rowFields[data-expanded=false] .value p { grid-column: 2; grid-row: 2; }
+  .rowFields[data-expanded=false] .rowControls { grid-column: 3; }
 }

@@ -22,7 +22,7 @@ function focusDraftField(field?: HTMLElement | null, block: ScrollLogicalPositio
 }
 
 export function ProductOptionsEditor({ draft, onChange, validation, validationRequest, presets, suggested, title, sku,
-  basePrice, removeOptions, newKey }: {
+  basePrice, removeOptions, newKey, onListDirty }: {
   draft: OptionsDraft;
   onChange: (draft: OptionsDraft) => void;
   validation: ReturnType<typeof validateOptions>;
@@ -32,6 +32,7 @@ export function ProductOptionsEditor({ draft, onChange, validation, validationRe
   title: string;
   sku: string;
   basePrice: string;
+  onListDirty: (dirty: boolean) => void;
   removeOptions?: () => void;
   newKey: (type: "option" | "variant") => string;
 }) {
@@ -251,7 +252,8 @@ export function ProductOptionsEditor({ draft, onChange, validation, validationRe
       <ProductOptionsPreview draft={draft} selected={selected} select={select} title={title} sku={sku} basePrice={basePrice}
         heading={previewHeading} focusVariant={focusRow} />
     </div>
-    {batchOpen && <VariantListDialog draft={draft} basePrice={basePrice} close={() => setBatchOpen(false)} add={addBatch} />}
+    {batchOpen && <VariantListDialog draft={draft} basePrice={basePrice} close={() => setBatchOpen(false)}
+      onDirty={onListDirty} add={addBatch} />}
     {confirmation && <CatalogDialog title={"preset" in confirmation ? "Заменить параметры?" : "Удалить параметр?"} close={() => setConfirmation(undefined)}>
       <p>{"preset" in confirmation ? "Текущие параметры и введённые варианты будут заменены." : "Значения этого параметра будут удалены из вариантов."}</p>
       <div className={`${styles.actions} ${styles.dialogActions}`}>

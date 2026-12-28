@@ -1,8 +1,10 @@
 import type { Listing } from "@/entities/seller";
 import { normalizeText, propertyKey, type ProductAttribute } from "../../shared/model/product.ts";
+import type { PropertyListEntry } from "./product-property-list.ts";
 
 export const MAX_PROPERTIES = 15;
 export const PROPERTY_LENGTHS = { name: 40, value: 120, unit: 12 };
+export type PropertyDraft = ProductAttribute & { key: number };
 
 type PropertyDefinition = Pick<ProductAttribute, "name" | "unit">;
 type Candidate = PropertyDefinition & { uses: number };
@@ -20,29 +22,59 @@ export function propertySuggestions(items: readonly PropertySource[], category: 
     for (const property of item.attributes ?? []) {
       const name = normalizeText(property.name);
       const key = propertyKey(name);
-      if (!key || name.length > PROPERTY_LENGTHS.name || taken.has(key) || counted.has(key)) continue;
-      counted.add(key);
+      if (!key || name.length > PROPERTY_LENGTHS.name || taken.has(key)) continue;
       const unit = normalizeText(property.unit ?? "");
       const reusableUnit = unit.length <= PROPERTY_LENGTHS.unit ? unit || undefined : undefined;
       const candidate = source.get(key);
       if (candidate) {
-        candidate.uses += 1;
+        if (!counted.has(key)) candidate.uses += 1;
         if (candidate.unit !== reusableUnit) candidate.unit = undefined;
       } else {
         source.set(key, { name, unit: reusableUnit, uses: 1 });
       }
+      counted.add(key);
     }
   }
 
   function ranked(candidates: Candidate[]): PropertyDefinition[] {
     return candidates.sort((a, b) => b.uses - a.uses || a.name.localeCompare(b.name, "ru"))
-      .map(({ name, unit }) => ({ name, ...(unit && { unit }) }));
+      .map(definition);
+  }
+
+  function definition({ name, unit }: Candidate): PropertyDefinition {
+    return { name, ...(unit && { unit }) };
   }
 
   return {
     category: ranked([...inCategory.values()]),
+    categoryBatch: [...inCategory.values()].map(definition),
     shop: ranked([...inShop].filter(([key]) => !inCategory.has(key)).map(([, candidate]) => candidate)),
   };
+}
+
+export function moveProperty<T>(properties: T[], index: number, step: -1 | 1) {
+  const nextIndex = index + step;
+  if (index < 0 || index >= properties.length || nextIndex < 0 || nextIndex >= properties.length) return properties;
+  const next = [...properties];
+  [next[index], next[nextIndex]] = [next[nextIndex], next[index]];
+  return next;
+}
+
+export function applyPropertyList(properties: PropertyDraft[], rows: readonly PropertyListEntry[], nextKey: () => number) {
+  const next = [...properties];
+  const applied: number[] = [];
+  for (const { property, index } of rows) {
+    if (index === undefined) {
+      const key = nextKey();
+      next.push({ ...property, key });
+      applied.push(key);
+    } else if (properties[index]) {
+      const { key } = properties[index];
+      next[index] = { ...property, key };
+      applied.push(key);
+    }
+  }
+  return { properties: next, applied };
 }
 
 export function propertyErrors(properties: readonly ProductAttribute[], optionNames: readonly string[]) {

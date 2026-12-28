@@ -101,10 +101,19 @@
   font-variant-numeric: tabular-nums;
 }
 .batchPreview strong { flex: 1 1 100%; font-weight: 700; }
+.batchPreview .attribute {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 7.25rem), 1fr));
+  overflow-wrap: anywhere;
+}
+.attribute span { color: var(--muted); }
 .batchPreview [data-missing] { color: var(--success); }
 .batchPreview [data-missing=true] { color: var(--muted); }
 @media (max-width: 600px) {
   .batchDialog[open] { width: 100%; }
+}
+@media (max-height: 480px) {
+  .batchDialog[open] textarea { max-block-size: max(86px, 42dvh); }
 }
 .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .actions button { max-width: 100%; }
