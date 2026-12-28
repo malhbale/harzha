@@ -2,7 +2,7 @@ import type { Appearance } from "@/shared/model/appearance";
 import type { Shop } from "@/entities/shop";
 import type { Product } from "@/entities/product";
 import { DemoStorefront } from "./demo-storefront";
-import { featuredFirst } from "../model/presentation";
+import { featuredFirst, type PreviewAction } from "../model/presentation";
 
 // Pick the more legible foreground using the relative luminance of the seller's colour.
 function darkBackground(hex: string) {
@@ -19,7 +19,7 @@ type Props = {
   categoryOrder?: string[];
   appearance: Appearance;
   preview?: boolean;
-  previewChange?: { target: "top" | "products" };
+  previewAction?: PreviewAction;
   unpublished?: boolean;
 };
 

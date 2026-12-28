@@ -75,6 +75,7 @@
 .account > span:nth-child(2) { display: none; max-width: 10rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .avatar {
   display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   place-items: center;
   width: 36px;
   height: 36px;

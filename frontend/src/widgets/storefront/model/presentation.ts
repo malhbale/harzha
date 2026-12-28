@@ -1,5 +1,7 @@
 import { isReservedCategory, type Product } from "../../../shared/model/product.ts";
 
+export type PreviewAction = { kind: "edit" | "navigate"; target: "top" | "products" };
+
 // Only tabs that have products belong in the picker. A partial ordering
 // must never make a product unreachable, including in the sample preview.
 export function catalogCategories(products: readonly Pick<Product, "category">[], order: readonly string[] = []) {

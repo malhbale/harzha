@@ -1,3 +1,34 @@
+.templates { gap: 12px; }
+.undo, .previewLinks button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 44px;
+  padding-inline: 8px;
+  border-radius: var(--radius-sm);
+  color: var(--accent-text);
+  font-size: .875rem;
+  line-height: 1.35;
+  font-weight: 720;
+}
+.undo { justify-self: start; margin-block: -6px; }
+.previewTools, .previewLinks {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  justify-content: space-between;
+}
+.previewLinks { min-width: 0; gap: 6px; }
+.previewLinks button { background: var(--surface); border: 1px solid var(--line); color: var(--text); }
+@media (hover: hover) {
+  .undo:hover, .previewLinks button:hover { color: var(--accent-text); background: var(--accent-soft); }
+}
+@container appearance (width < 52rem) {
+  .previewLinks { flex: 1; }
+  .previewLinks button { flex: 1 1 7rem; }
+}
 .choice {
   display: grid;
   min-width: 0;

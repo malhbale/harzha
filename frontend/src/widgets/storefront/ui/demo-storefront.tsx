@@ -12,6 +12,7 @@ import { Sheet } from "@/shared/ui/sheet";
 import { HarzhaLogo } from "@/shared/ui/harzha-logo";
 import { useFavorites } from "../model/use-favorites";
 import { useStorefront } from "../model/use-storefront";
+import type { PreviewAction } from "../model/presentation";
 import { AppliedCatalogFilters, CatalogFilters, CatalogFilterTrigger } from "./catalog-filters";
 import { StorefrontCover } from "./storefront-cover";
 import { ShopIcon } from "./shop-icon";
@@ -24,7 +25,7 @@ interface Props {
   initialTheme?: "light" | "dark";
   appearance?: Appearance;
   preview?: boolean;
-  previewChange?: { target: "top" | "products" };
+  previewAction?: PreviewAction;
   unpublished?: boolean;
 }
 
@@ -51,7 +52,7 @@ function previewHeader(bar: HTMLElement | null) {
   return [bar, bar?.parentElement].find(element => element && getComputedStyle(element).position === "sticky");
 }
 
-export function DemoStorefront({ shop, products, categoryOrder, initialTheme, appearance, preview = false, previewChange,
+export function DemoStorefront({ shop, products, categoryOrder, initialTheme, appearance, preview = false, previewAction,
   unpublished = false }: Props) {
   const demo = !appearance;
   const presentation = appearance?.presentation;
@@ -104,22 +105,39 @@ export function DemoStorefront({ shop, products, categoryOrder, initialTheme, ap
     return () => observer.disconnect();
   }, [categories, category, savedOnly]);
   useLayoutEffect(() => {
-    if (!preview || !previewChange) return;
-    // Reveal the part being edited, without scrolling the surrounding seller
-    // form or changing its focus. A customer session never enters this effect.
-    setSavedOnly(false);
-    setAlternate(false);
-    resetFilters();
-    const frame = requestAnimationFrame(() => {
-      const screen = surface.current?.parentElement;
-      if (!screen?.clientHeight) return;
-      const first = previewChange.target === "products" && catalog.current?.querySelector("article");
+    const screen = surface.current?.parentElement;
+    if (!preview || !previewAction || !screen) return;
+    const { kind, target } = previewAction;
+    if (kind === "edit") {
+      setSavedOnly(false);
+      setAlternate(false);
+      resetFilters();
+    }
+
+    // The mobile editor hides the preview while settings are open. Execute
+    // this command once when visible, never replay a previous edit on return.
+    let pending: ResizeObserver | undefined;
+    const reveal = () => {
+      if (!screen.clientHeight) {
+        if (!pending) {
+          pending = new ResizeObserver(reveal);
+          pending.observe(screen);
+        }
+        return;
+      }
+      pending?.disconnect();
+      const section = target === "products" ? catalog.current : null;
+      const anchor = kind === "edit" ? section?.querySelector("article") ?? section : section;
       const offset = (previewHeader(topBar.current)?.offsetHeight ?? 0) + 12;
-      const top = first ? screen.scrollTop + first.getBoundingClientRect().top - screen.getBoundingClientRect().top - offset : 0;
+      const top = anchor ? screen.scrollTop + anchor.getBoundingClientRect().top - screen.getBoundingClientRect().top - offset : 0;
       screen.scrollTo({ top, behavior: "instant" });
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [preview, previewChange, resetFilters]);
+    };
+    const frame = requestAnimationFrame(reveal);
+    return () => {
+      cancelAnimationFrame(frame);
+      pending?.disconnect();
+    };
+  }, [preview, previewAction, resetFilters]);
   useEffect(() => { setAlternate(false); }, [appearance?.background]);
   useEffect(() => {
     if (!demo || initialTheme) return;

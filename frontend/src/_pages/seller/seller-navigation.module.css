@@ -127,6 +127,7 @@
 
 .avatar {
   display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   place-items: center;
   inline-size: 2.5rem;
   block-size: 2.5rem;
