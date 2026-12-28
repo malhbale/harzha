@@ -1,1 +1,1 @@
-export { LoginPage as default } from "@/_pages/seller";
+export { LoginPage as default } from "@/_pages/seller-auth";

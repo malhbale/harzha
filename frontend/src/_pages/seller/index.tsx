@@ -1,28 +1,27 @@
-import { PlatformHeader } from "@/shared/ui/platform-header";
-import s from "./auth.module.css";
 import { redirect } from "next/navigation";
-import { Dashboard } from "./dashboard";
 import { currentShop, store } from "@/entities/seller";
-import { SellerForm } from "./form";
-import { messages, type Failure } from "./messages";
+import { HarzhaLogo } from "@/shared/ui/harzha-logo";
+import { logout } from "./actions";
+import { Dashboard } from "./dashboard";
 
-type AuthPageProps = {searchParams:Promise<{error?:string|string[]}>};
-async function SellerPage({register=false,searchParams}:AuthPageProps & {register?:boolean}) {
-  if(await currentShop()) redirect("/dashboard");
-  const code=(await searchParams)?.error;
-  const error=typeof code==="string" && Object.hasOwn(messages,code) ? messages[code as Failure] : "";
-  return <main className="home-shell">
-    <PlatformHeader />
-    <section className={s.card}>
-      <SellerForm register={register} initialError={error}/>
-    </section>
-  </main>;
-}
-export function RegisterPage(props:AuthPageProps){return <SellerPage register searchParams={props.searchParams}/>;}
-export function LoginPage(props:AuthPageProps){return <SellerPage searchParams={props.searchParams}/>;}
 export async function DashboardPage() {
   const owner = await currentShop();
   if (!owner) redirect("/login");
   const { catalog } = store();
-  return <Dashboard key={owner} owner={owner} initial={catalog.editorSnapshot(owner)} />;
+  // Keep the native sign-out form in the first HTML response. A streamed
+  // loading boundary would need JavaScript to reveal it after sign-in.
+  return <>
+    <noscript>
+      <main className="route-state">
+        <HarzhaLogo />
+        <h1>Вы вошли в магазин @{owner}</h1>
+        <p>Чтобы управлять магазином, включите JavaScript в браузере и обновите страницу.</p>
+        <a className="primary-button" href="/dashboard">Обновить страницу</a>
+        <form action={logout}>
+          <button type="submit" className="secondary-button">Выйти из кабинета</button>
+        </form>
+      </main>
+    </noscript>
+    <Dashboard key={owner} owner={owner} initial={catalog.editorSnapshot(owner)} />
+  </>;
 }

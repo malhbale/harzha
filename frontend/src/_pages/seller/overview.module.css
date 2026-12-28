@@ -3,6 +3,9 @@
   --page-padding: clamp(16px, 2.85vw, 40px);
   --nav-clearance: 0px;
 }
+@media (scripting: none) {
+  .dashboard { display: none; }
+}
 .layout {
   display: grid;
   min-height: 100dvh;

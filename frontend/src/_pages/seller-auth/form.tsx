@@ -1,9 +1,8 @@
 "use client";
 
-import { useEffect, useRef, useState, useTransition, type FormEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useTransition, type FormEvent } from "react";
 import Link from "next/link";
 import { unstable_rethrow } from "next/navigation";
-import { Feedback } from "@/shared/ui/feedback";
 import { authenticate, authenticateNative } from "./actions";
 import s from "./auth.module.css";
 
@@ -30,6 +29,8 @@ function nickError(name: string) {
 export function SellerForm({ register, initialError }: { register: boolean; initialError: string }) {
   const [name, setName] = useState("");
   const nick = useRef<HTMLInputElement>(null);
+  const submission = useRef<HTMLDivElement>(null);
+  const notice = useRef<HTMLParagraphElement>(null);
   const [visible, setVisible] = useState(false);
   const [error, setError] = useState(initialError);
   const [pending, start] = useTransition();
@@ -40,6 +41,17 @@ export function SellerForm({ register, initialError }: { register: boolean; init
   useEffect(() => {
     if (nick.current?.value) setName(readNick(nick.current));
   }, []);
+
+  useLayoutEffect(() => {
+    const area = submission.current;
+    const message = notice.current;
+    if (pending || !error || !area || !message) return;
+    const active = document.activeElement;
+    if (active !== document.body && !area.closest("form")?.contains(active)) return;
+    const fits = area.offsetHeight + 24 <= (window.visualViewport?.height ?? window.innerHeight);
+    if (!fits || !area.contains(active)) message.focus({ preventScroll: true });
+    (fits ? area : message).scrollIntoView({ block: fits ? "nearest" : "start", behavior: "instant" });
+  }, [error, pending]);
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -97,10 +109,12 @@ export function SellerForm({ register, initialError }: { register: boolean; init
       </div>
       {register && <small id="password-hint">Придумайте отдельный пароль от 10 до 128 символов. Пароль от Instagram не нужен.</small>}
     </div>
-    <Feedback error={error} />
-    <button className="primary-button" aria-busy={pending} aria-disabled={pending}>
-      {pending ? register ? "Создаём магазин…" : "Входим…" : register ? "Создать магазин" : "Войти"}
-    </button>
+    <div className={s.submission} ref={submission}>
+      {error && <p className="feedback" role="alert" tabIndex={-1} ref={notice}>{error}</p>}
+      <button className="primary-button" aria-busy={pending} aria-disabled={pending}>
+        {pending ? register ? "Создаём магазин…" : "Входим…" : register ? "Создать магазин" : "Войти"}
+      </button>
+    </div>
     <p className={s.alternative}>
       {register ? "Уже есть магазин?" : "Ещё нет магазина?"}{" "}
       <Link href={register ? "/login" : "/register"}>{register ? "Войти" : "Зарегистрироваться"}</Link>
